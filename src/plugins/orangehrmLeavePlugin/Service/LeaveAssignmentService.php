@@ -49,6 +49,9 @@ class LeaveAssignmentService extends AbstractLeaveAllocationService
      */
     public function assignLeave(LeaveParameterObject $leaveAssignmentData)
     {
+        // refuse before anything else is checked or saved
+        $this->getWorkflowItemForAssignAction($leaveAssignmentData);
+
         $maxAllowedLeavePeriodEndDate = $this->getLeavePeriodService()->getMaxAllowedLeavePeriodEndDate();
         if ($leaveAssignmentData->getToDate() > $maxAllowedLeavePeriodEndDate) {
             throw LeaveAllocationServiceException::cannotAssignLeaveBeyondMaxAllowedLeavePeriodEndDate(
@@ -160,10 +163,7 @@ class LeaveAssignmentService extends AbstractLeaveAllocationService
 
         if (is_null($status)) {
             $workFlowItem = $this->getWorkflowItemForAssignAction($leaveAssignmentData);
-            $status = Leave::LEAVE_STATUS_LEAVE_APPROVED;
-            if ($workFlowItem instanceof WorkflowStateMachine) {
-                $status = $this->getLeaveRequestService()->getLeaveStatusByName($workFlowItem->getResultingState());
-            }
+            $status = $this->getLeaveRequestService()->getLeaveStatusByName($workFlowItem->getResultingState());
         }
         return $status;
     }
@@ -177,10 +177,14 @@ class LeaveAssignmentService extends AbstractLeaveAllocationService
     }
 
     /**
+     * The ASSIGN transition the logged in user holds on the employee the leave is for.
+     * Without one the assignment is refused; it is never treated as approved.
+     *
      * @param LeaveParameterObject $leaveAssignmentData
-     * @return WorkflowStateMachine|null
+     * @return WorkflowStateMachine
+     * @throws LeaveAllocationServiceException
      */
-    protected function getWorkflowItemForAssignAction(LeaveParameterObject $leaveAssignmentData): ?WorkflowStateMachine
+    protected function getWorkflowItemForAssignAction(LeaveParameterObject $leaveAssignmentData): WorkflowStateMachine
     {
         if (is_null($this->assignWorkflowItem)) {
             $empNumber = $leaveAssignmentData->getEmployeeNumber();
@@ -201,7 +205,11 @@ class LeaveAssignmentService extends AbstractLeaveAllocationService
             }
         }
         if (is_null($this->assignWorkflowItem)) {
-            $this->getLogger()->error("No workflow item found for ASSIGN leave action!");
+            $this->getLogger()->warning(
+                'Leave assignment refused: no ASSIGN workflow item for the logged in user on employee ' .
+                $leaveAssignmentData->getEmployeeNumber()
+            );
+            throw LeaveAllocationServiceException::assignLeaveNotAllowed();
         }
         return $this->assignWorkflowItem;
     }
