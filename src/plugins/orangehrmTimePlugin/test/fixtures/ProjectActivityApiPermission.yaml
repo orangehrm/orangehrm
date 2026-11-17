@@ -1,0 +1,10 @@
+# Maps the two activity APIs to their data groups, as installer/Migration/V5_0_0/permission/api.yaml does.
+# Loaded on top of test/phpunit/fixtures/DataGroupPermission.yaml, which holds the data groups
+# (157 apiv2_time_project_activities, 168 apiv2_time_copy_activities) and the per-role grants.
+
+Module:
+  - { id: 7, name: 'time', status: 1, displayName: 'Time' }
+
+ApiPermission:
+  - { id: 1, module_id: 7, data_group_id: 157, api_name: 'OrangeHRM\Time\Api\ProjectActivityAPI' }
+  - { id: 2, module_id: 7, data_group_id: 168, api_name: 'OrangeHRM\Time\Api\CopyProjectActivityAPI' }
