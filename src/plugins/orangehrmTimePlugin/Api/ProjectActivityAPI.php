@@ -34,6 +34,8 @@ use OrangeHRM\Core\Api\V2\Validator\ParamRuleCollection;
 use OrangeHRM\Core\Api\V2\Validator\Rule;
 use OrangeHRM\Core\Api\V2\Validator\Rules;
 use OrangeHRM\Core\Api\V2\Validator\Rules\EntityUniquePropertyOption;
+use OrangeHRM\Core\Api\V2\Validator\Rules\InAccessibleEntityIdOption;
+use OrangeHRM\Entity\Project;
 use OrangeHRM\Entity\ProjectActivity;
 use OrangeHRM\Time\Api\Model\ProjectActivityModel;
 use OrangeHRM\Time\Dto\ProjectActivitySearchFilterParams;
@@ -151,6 +153,26 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
     }
 
     /**
+     * Writes are limited to projects the user may access (all projects for Admin, administered
+     * projects for a Project Admin). Reads stay open: every employee needs a project's
+     * activities to fill in a timesheet.
+     * A project id that does not exist is refused the same way as a foreign one, rather than
+     * reaching the database.
+     * @return ParamRule
+     */
+    private function getAccessibleProjectIdParamRule(): ParamRule
+    {
+        return new ParamRule(
+            self::PARAMETER_PROJECT_ID,
+            new Rule(Rules::POSITIVE),
+            new Rule(
+                Rules::IN_ACCESSIBLE_ENTITY_ID,
+                [Project::class, (new InAccessibleEntityIdOption())->setThrowIfOnlyEntityExist(false)]
+            )
+        );
+    }
+
+    /**
      * @OA\Post(
      *     path="/api/v2/time/project/{projectId}/activities",
      *     tags={"Time/Project Activity"},
@@ -181,6 +203,7 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
      *             @OA\Property(property="meta", type="object")
      *         )
      *     ),
+     *     @OA\Response(response="403", ref="#/components/responses/ForbiddenResponse")
      * )
      *
      * @inheritDoc
@@ -239,6 +262,7 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
      *             )
      *         )
      *     ),
+     *     @OA\Response(response="403", ref="#/components/responses/ForbiddenResponse"),
      *     @OA\Response(response="404", ref="#/components/responses/RecordNotFound")
      * )
      * @inheritDoc
@@ -264,7 +288,7 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
     public function getValidationRuleForDelete(): ParamRuleCollection
     {
         return new ParamRuleCollection(
-            $this->getValidationDecorator()->requiredParamRule($this->getProjectIdParamRule()),
+            $this->getValidationDecorator()->requiredParamRule($this->getAccessibleProjectIdParamRule()),
             new ParamRule(
                 CommonParams::PARAMETER_IDS,
                 new Rule(Rules::ARRAY_TYPE),
@@ -365,6 +389,7 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
      *             @OA\Property(property="meta", type="object")
      *         )
      *     ),
+     *     @OA\Response(response="403", ref="#/components/responses/ForbiddenResponse"),
      *     @OA\Response(response="404", ref="#/components/responses/RecordNotFound")
      * )
      *
@@ -406,7 +431,9 @@ class ProjectActivityAPI extends Endpoint implements CrudEndpoint
     private function getCommonBodyValidationRules(?EntityUniquePropertyOption $uniqueOption = null): array
     {
         return [
-            $this->getValidationDecorator()->requiredParamRule($this->getProjectIdParamRule()),
+            // Must stay ahead of the name rule, so a foreign project answers 403 before the
+            // uniqueness check can reveal its activity names.
+            $this->getValidationDecorator()->requiredParamRule($this->getAccessibleProjectIdParamRule()),
             $this->getValidationDecorator()->requiredParamRule(
                 new ParamRule(
                     self::PARAMETER_NAME,

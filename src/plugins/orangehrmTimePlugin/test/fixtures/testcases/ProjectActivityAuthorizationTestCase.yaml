@@ -1,7 +1,7 @@
 # Mantis 67256. Fixture: test/fixtures/ProjectActivityAuthorizationAPITest.yaml
 # userId 1 Admin | 2 PA-A (P2, P4-deleted) | 3 PA-B (P1, P2) | 4 ESS-C | 5 SUP-D | 6 Admin + PA of P2
 # Activities: P1 Base(1) Logged(2, used) | P2 Design(3) Build(4, used) | P3 Base(5) | P4 Archive(6)
-# Case names start with the test-plan id. Cases marked [needs fix] fail until the authorization fix lands.
+# Case names start with the test-plan id.
 
 GetAll:
   'D-01 ESS lists activities of any project for timesheet entry':
@@ -155,7 +155,7 @@ Create:
     data: { id: 7, name: 'Review', deleted: false }
     meta: [ ]
 
-  'A-02 [needs fix] Project Admin adds an activity to a foreign project':
+  'A-02 Project Admin adds an activity to a foreign project':
     userId: 2
     attributes:
       projectId: 1
@@ -166,7 +166,7 @@ Create:
       class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
       message: 'Unauthorized'
 
-  'A-07 [needs fix] Existing name on a foreign project answers 403, not a uniqueness error':
+  'A-07 Existing name on a foreign project answers 403, not a uniqueness error':
     userId: 2
     attributes:
       projectId: 1
@@ -177,7 +177,7 @@ Create:
       class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
       message: 'Unauthorized'
 
-  'A-09 [needs fix] Project Admin adds to a deleted project they administered':
+  'A-09 Project Admin adds to a deleted project they administered':
     userId: 2
     attributes:
       projectId: 4
@@ -188,7 +188,7 @@ Create:
       class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
       message: 'Unauthorized'
 
-  'A-10 [needs fix] Project Admin adds to a project id that does not exist':
+  'A-10 Project Admin adds to a project id that does not exist':
     userId: 2
     attributes:
       projectId: 999999
@@ -199,7 +199,7 @@ Create:
       class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
       message: 'Unauthorized'
 
-  'C-03 [needs fix] Admin adds to a deleted project':
+  'C-03 Admin adds to a deleted project':
     userId: 1
     attributes:
       projectId: 4
@@ -264,7 +264,7 @@ Update:
       class: '\OrangeHRM\Core\Api\V2\Exception\RecordNotFoundException'
       message: 'Record Not Found'
 
-  'A-03 [needs fix] Project Admin renames an activity of a foreign project':
+  'A-03 Project Admin renames an activity of a foreign project':
     userId: 2
     attributes:
       projectId: 1
@@ -338,7 +338,7 @@ Delete:
     exception:
       class: '\OrangeHRM\Core\Api\V2\Exception\RecordNotFoundException'
 
-  'A-04 [needs fix] Project Admin deletes an activity of a foreign project':
+  'A-04 Project Admin deletes an activity of a foreign project':
     userId: 2
     attributes:
       projectId: 1
@@ -379,7 +379,7 @@ CopyGetAll:
     meta:
       total: 1
 
-  'A-06 [needs fix] Project Admin previews a copy into a foreign project':
+  'A-06 Project Admin previews a copy into a foreign project':
     userId: 2
     attributes:
       toProjectId: 1
@@ -431,7 +431,7 @@ CopyCreate:
     data: [ 3, 4 ]
     meta: [ ]
 
-  'A-05 [needs fix] Project Admin copies into a foreign project':
+  'A-05 Project Admin copies into a foreign project':
     userId: 2
     attributes:
       toProjectId: 1

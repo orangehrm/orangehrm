@@ -19,8 +19,7 @@
  * Mantis 67256: project activity routes must honour the Project Admin's project boundary,
  * while every employee keeps reading any project's activities for timesheet entry.
  *
- * Test titles start with the test-plan id. Titles marked [needs fix] fail until the
- * authorization fix lands in ProjectActivityAPI and CopyProjectActivityAPI.
+ * Test titles start with the test-plan id.
  *
  * Data (created through the admin API, then snapshotted):
  *   P1 (Customer A): Base, Logged (time logged)      admins: PA-B
@@ -219,7 +218,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         .should('eq', 403);
     });
 
-    it('A-02 [needs fix] cannot add an activity to a foreign project', function () {
+    it('A-02 cannot add an activity to a foreign project', function () {
       call('POST', `/time/project/${ids.project.p1}/activities`, {
         name: 'Planted',
       })
@@ -229,7 +228,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       activityNames(ids.project.p1).should('not.include', 'Planted');
     });
 
-    it('A-03 [needs fix] cannot rename an activity of a foreign project', function () {
+    it('A-03 cannot rename an activity of a foreign project', function () {
       call(
         'PUT',
         `/time/project/${ids.project.p1}/activities/${ids.activity.p1Base}`,
@@ -245,7 +244,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         .and('not.include', 'Renamed');
     });
 
-    it('A-04 [needs fix] cannot delete an activity of a foreign project', function () {
+    it('A-04 cannot delete an activity of a foreign project', function () {
       call('DELETE', `/time/project/${ids.project.p1}/activities`, {
         ids: [ids.activity.p1Base],
       })
@@ -255,7 +254,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       activityNames(ids.project.p1).should('include', 'Base');
     });
 
-    it('A-05 [needs fix] cannot copy activities into a foreign project', function () {
+    it('A-05 cannot copy activities into a foreign project', function () {
       call(
         'POST',
         `/time/projects/${ids.project.p1}/activities/copy/${ids.project.p2}`,
@@ -269,7 +268,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       activityNames(ids.project.p1).should('not.include', 'Design');
     });
 
-    it('A-06 [needs fix] cannot preview a copy into a foreign project', function () {
+    it('A-06 cannot preview a copy into a foreign project', function () {
       call(
         'GET',
         `/time/projects/${ids.project.p1}/activities/copy/${ids.project.p2}`,
@@ -278,7 +277,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         .should('eq', 403);
     });
 
-    it('A-07 [needs fix] an existing name on a foreign project answers 403, not 422', function () {
+    it('A-07 an existing name on a foreign project answers 403, not 422', function () {
       call('POST', `/time/project/${ids.project.p1}/activities`, {name: 'Base'})
         .its('status')
         .should('eq', 403);
@@ -303,7 +302,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       activityNames(ids.project.p1).should('include', 'Base');
     });
 
-    it('A-09 [needs fix] cannot add to a deleted project they administered', function () {
+    it('A-09 cannot add to a deleted project they administered', function () {
       call('POST', `/time/project/${ids.project.p4}/activities`, {
         name: 'Planted',
       })
@@ -311,7 +310,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         .should('eq', 403);
     });
 
-    it('A-10 [needs fix] cannot add to a project id that does not exist', function () {
+    it('A-10 cannot add to a project id that does not exist', function () {
       call('POST', '/time/project/999999/activities', {name: 'Planted'})
         .its('status')
         .should('eq', 403);
@@ -326,7 +325,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         .should('eq', 403);
     });
 
-    it('A-12 [needs fix] losing project-admin rights takes effect on the next request', function () {
+    it('A-12 losing project-admin rights takes effect on the next request', function () {
       call('POST', `/time/project/${ids.project.p2}/activities`, {
         name: 'Before',
       })
@@ -572,7 +571,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       ]);
     });
 
-    it('C-03 [needs fix] cannot add to a deleted project', function () {
+    it('C-03 cannot add to a deleted project', function () {
       loginAs(users.admin);
       call('POST', `/time/project/${ids.project.p4}/activities`, {
         name: 'Planted',

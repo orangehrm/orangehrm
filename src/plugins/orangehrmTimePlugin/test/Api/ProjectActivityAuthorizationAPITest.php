@@ -237,7 +237,7 @@ class ProjectActivityAuthorizationAPITest extends EndpointIntegrationTestCase
     // ---------------------------------------------------------------- losing the Project Admin role
 
     /**
-     * A-12 [needs fix]: removing someone as a project's admin takes effect on their next request.
+     * A-12: removing someone as a project's admin takes effect on their next request.
      */
     public function testRemovedProjectAdminIsRefusedOnNextRequest(): void
     {
