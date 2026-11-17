@@ -35,10 +35,11 @@ const PASSWORD = 'Ohrm@Test1234';
 
 const users = {
   admin: null, // from fixtures/user.json
-  paA: {username: 'pa.a', password: PASSWORD},
-  paB: {username: 'pa.b', password: PASSWORD},
-  essC: {username: 'ess.c', password: PASSWORD},
-  supD: {username: 'sup.d', password: PASSWORD},
+  // Usernames need at least 5 characters.
+  paA: {username: 'project.admin.a', password: PASSWORD},
+  paB: {username: 'project.admin.b', password: PASSWORD},
+  essC: {username: 'ess.user.c', password: PASSWORD},
+  supD: {username: 'supervisor.d', password: PASSWORD},
   adminPa: {username: 'admin.pa', password: PASSWORD},
 };
 
@@ -437,9 +438,13 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       cy.loginTo(users.paA, `/time/saveProject/${ids.project.p2}`);
       cy.wait('@getActivities');
       activitiesSection().within(() => {
+        // A row with logged time keeps its checkbox inside a hidden wrapper, so it can't be selected.
+        activityRow('Design')
+          .find('.oxd-table-card-cell-hidden')
+          .should('not.exist');
         activityRow('Build')
-          .find('input[type="checkbox"]')
-          .should('be.disabled');
+          .find('.oxd-table-card-cell-hidden')
+          .should('exist');
         activityRow('Build').find('.bi-trash').click();
       });
       cy.toast(
@@ -525,18 +530,6 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
 
   describe('C · Admin', function () {
     it('C-01 manages activities on any project', function () {
-      cy.clearCookies();
-      cy.loginTo(users.admin, `/time/saveProject/${ids.project.p1}`);
-      cy.wait('@getActivities');
-      activitiesSection().within(() => {
-        cy.getOXD('button').contains('Add').click();
-      });
-      dialog().within(() => {
-        cy.getOXDInput('Name').type('Review');
-        cy.getOXD('button').contains('Save').click();
-      });
-      cy.toast('success', 'Successfully Saved');
-
       loginAs(users.admin);
       call(
         'PUT',
@@ -552,6 +545,20 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       })
         .its('status')
         .should('eq', 200);
+
+      // The UI step comes last: switching sessions while Admin's editable project
+      // form is open makes it fire a name check that fails and throws in the app.
+      cy.clearCookies();
+      cy.loginTo(users.admin, `/time/saveProject/${ids.project.p1}`);
+      cy.wait('@getActivities');
+      activitiesSection().within(() => {
+        cy.getOXD('button').contains('Add').click();
+      });
+      dialog().within(() => {
+        cy.getOXDInput('Name').type('Review');
+        cy.getOXD('button').contains('Save').click();
+      });
+      cy.toast('success', 'Successfully Saved');
     });
 
     it('C-02 copies between any two projects', function () {
@@ -593,11 +600,19 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
   // ------------------------------------------------------------------ D · timesheets & reports
 
   describe('D · Activity dropdowns keep working for every role', function () {
+    // Entry rows are the ones with a project field; the totals and "Add Row" rows have none.
+    const lastEntryRow = () =>
+      cy
+        .get('.orangehrm-timesheet-table-body-row')
+        .filter(':has(.oxd-autocomplete-text-input)')
+        .last();
+
     const pickProjectInNewRow = (projectName) => {
-      cy.contains('button', 'Add Row').click();
-      cy.get('.orangehrm-timesheet-table-body-row')
-        .not('.--total')
-        .last()
+      // "Add Row" is an icon button beside a text label, not a labelled button.
+      cy.contains('.orangehrm-timesheet-table-body-row', 'Add Row')
+        .find('button')
+        .click();
+      lastEntryRow()
         .find('.oxd-autocomplete-text-input input')
         .type(projectName);
       cy.get('.oxd-autocomplete-option').contains(projectName).click();
@@ -605,12 +620,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
     };
 
     const openActivityDropdownInLastRow = () =>
-      cy
-        .get('.orangehrm-timesheet-table-body-row')
-        .not('.--total')
-        .last()
-        .find('.oxd-select-text-input')
-        .click();
+      lastEntryRow().find('.oxd-select-text-input').click();
 
     beforeEach(function () {
       cy.clearCookies();
@@ -621,9 +631,7 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
       pickProjectInNewRow('P3');
       openActivityDropdownInLastRow();
       cy.get('.oxd-select-option').contains('Base').click();
-      cy.get('.orangehrm-timesheet-table-body-row')
-        .not('.--total')
-        .last()
+      lastEntryRow()
         .find('input.oxd-input')
         .not('.oxd-autocomplete-text-input input')
         .first()
