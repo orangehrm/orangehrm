@@ -403,7 +403,8 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         cy.getOXD('button').contains('Add').click();
       });
       dialog().within(() => {
-        cy.getOXDInput('Name').type('Design').isInvalid('Already exists');
+        cy.getOXDInput('Name').type('Design');
+        cy.getOXDInput('Name').isInvalid('Already exists');
       });
     });
 
@@ -414,7 +415,8 @@ describe('Time - project activity authorization (Mantis 67256)', function () {
         activityRow('Design').find('.bi-pencil-fill').click();
       });
       dialog().within(() => {
-        cy.getOXDInput('Name').clear().type('QA Review');
+        cy.getOXDInput('Name').clear();
+        cy.getOXDInput('Name').type('QA Review');
         cy.getOXD('button').contains('Save').click();
       });
       cy.toast('success', 'Successfully Updated');
