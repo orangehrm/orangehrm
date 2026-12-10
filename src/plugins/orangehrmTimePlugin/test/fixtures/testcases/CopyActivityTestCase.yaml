@@ -1,8 +1,13 @@
 GetAll:
   'Copy Activity by Project Id':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 2
@@ -26,8 +31,13 @@ GetAll:
 
   'Copy Activity by Project Id (Un available from project id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       fromProjectId: 100
       toProjectId: 2
@@ -37,8 +47,13 @@ GetAll:
 
   'Copy Activity by Project Id (Un available To project id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       fromProjectId: 1
       toProjectId: 200
@@ -48,12 +63,24 @@ GetAll:
 
   'Copy Activity by Project Id with invalid param (To project id)':
     userId: 1
+    services:
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     attributes:
       fromProjectId: 1
     invalidOnly: [ 'toProjectId' ]
 
   'Copy Activity by Project Id with invalid param (From project id)':
     userId: 1
+    services:
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     attributes:
       toProjectId: 1
     invalidOnly: [ 'fromProjectId' ]
@@ -61,8 +88,13 @@ GetAll:
 Create:
   'Save project activities':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 2
@@ -75,8 +107,13 @@ Create:
 
   'Save project activities (Duplicate activity id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 2
@@ -90,8 +127,13 @@ Create:
 
   'Save project activities (Not belongs to root project id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 2
@@ -105,8 +147,13 @@ Create:
 
   'Save project activities (Un existing project activity id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 2
@@ -120,8 +167,13 @@ Create:
 
   'Save project activities (Un existing to project id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 100
       fromProjectId: 2
@@ -132,8 +184,13 @@ Create:
 
   'Save project activities (Un existing from project id)':
     userId: 1
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     services:
       time.project_service: \OrangeHRM\Time\Service\ProjectService
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
     attributes:
       toProjectId: 1
       fromProjectId: 200
@@ -144,6 +201,12 @@ Create:
 
   'Save project activities with invalid param (From project id)':
     userId: 1
+    services:
+      core.config_service: \OrangeHRM\Core\Service\ConfigService
+      admin.user_service: \OrangeHRM\Admin\Service\UserService
+      pim.employee_service: \OrangeHRM\Pim\Service\EmployeeService
+    factories:
+      core.authorization.user_role_manager: [ '\OrangeHRM\Core\Authorization\Manager\UserRoleManagerFactory', 'getNewUserRoleManager' ]
     attributes:
       toProjectId: 1
     invalidOnly: [ 'activityIds', 'fromProjectId' ]

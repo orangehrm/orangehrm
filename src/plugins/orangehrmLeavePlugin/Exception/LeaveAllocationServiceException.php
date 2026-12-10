@@ -78,4 +78,12 @@ class LeaveAllocationServiceException extends Exception
     {
         return new self("Cannot Assign Leave Beyond $endDate");
     }
+
+    /**
+     * @return static
+     */
+    public static function assignLeaveNotAllowed(): self
+    {
+        return new self('Not Allowed to Assign Leave');
+    }
 }

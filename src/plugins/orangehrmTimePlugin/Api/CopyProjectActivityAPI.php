@@ -82,7 +82,8 @@ class CopyProjectActivityAPI extends Endpoint implements CollectionEndpoint
      *                 @OA\Property(property="total", type="integer")
      *             )
      *         )
-     *     )
+     *     ),
+     *     @OA\Response(response="403", ref="#/components/responses/ForbiddenResponse")
      * )
      *
      * @inheritDoc
@@ -173,6 +174,7 @@ class CopyProjectActivityAPI extends Endpoint implements CollectionEndpoint
      *             )
      *         )
      *     ),
+     *     @OA\Response(response="403", ref="#/components/responses/ForbiddenResponse"),
      * )
      *
      * @inheritDoc
@@ -233,11 +235,15 @@ class CopyProjectActivityAPI extends Endpoint implements CollectionEndpoint
     private function getCommonURLValidationRules(): array
     {
         return [
+            // The destination is written to, so it must be a project the user may access.
+            // The source is only read and may be any project: activity names are visible to
+            // every employee, and the copy dialog deliberately lists all projects.
             $this->getValidationDecorator()->requiredParamRule(
                 new ParamRule(
                     self::PARAMETER_TO_PROJECT_ID,
                     new Rule(Rules::POSITIVE),
-                    new Rule(Rules::ENTITY_ID_EXISTS, [Project::class])
+                    new Rule(Rules::ENTITY_ID_EXISTS, [Project::class]),
+                    new Rule(Rules::IN_ACCESSIBLE_ENTITY_ID, [Project::class])
                 )
             ),
             $this->getValidationDecorator()->requiredParamRule(

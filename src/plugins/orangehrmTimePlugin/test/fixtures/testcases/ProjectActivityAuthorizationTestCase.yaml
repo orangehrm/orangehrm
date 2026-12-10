@@ -1,0 +1,444 @@
+# Mantis 67256. Fixture: test/fixtures/ProjectActivityAuthorizationAPITest.yaml
+# userId 1 Admin | 2 PA-A (P2, P4-deleted) | 3 PA-B (P1, P2) | 4 ESS-C | 5 SUP-D | 6 Admin + PA of P2
+# Activities: P1 Base(1) Logged(2, used) | P2 Design(3) Build(4, used) | P3 Base(5) | P4 Archive(6)
+# Case names start with the test-plan id.
+
+GetAll:
+  'D-01 ESS lists activities of any project for timesheet entry':
+    userId: 4
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 1, name: 'Base', deleted: false }
+      - { id: 2, name: 'Logged', deleted: false }
+    meta:
+      total: 2
+
+  'D-02 Project Admin lists activities of a project they do not administer':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 1, name: 'Base', deleted: false }
+      - { id: 2, name: 'Logged', deleted: false }
+    meta:
+      total: 2
+
+  'D-03 Supervisor lists activities for a subordinate timesheet':
+    userId: 5
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 4, name: 'Build', deleted: false }
+      - { id: 3, name: 'Design', deleted: false }
+    meta:
+      total: 2
+
+  'B-01 Project Admin lists activities of own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 4, name: 'Build', deleted: false }
+      - { id: 3, name: 'Design', deleted: false }
+    meta:
+      total: 2
+
+GetOne:
+  'D-04 ESS reads a single activity of any project':
+    userId: 4
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+      id: 1
+    query: [ ]
+    body: [ ]
+    data: { id: 1, name: 'Base', deleted: false }
+    meta: [ ]
+
+  'D-02 Project Admin reads a single activity of a project they do not administer':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+      id: 2
+    query: [ ]
+    body: [ ]
+    data: { id: 2, name: 'Logged', deleted: false }
+    meta: [ ]
+
+Create:
+  'B-02 Project Admin adds an activity to own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    body:
+      name: 'Review'
+    query: [ ]
+    data: { id: 7, name: 'Review', deleted: false }
+    meta: [ ]
+
+  'B-03 Project Admin adds a duplicate name to own project':
+    userId: 2
+    attributes:
+      projectId: 2
+    body:
+      name: 'Design'
+    query: [ ]
+    invalidOnly: [ 'name' ]
+
+  'B-09 Project Admin of two projects adds to the first':
+    userId: 3
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    body:
+      name: 'Review'
+    query: [ ]
+    data: { id: 7, name: 'Review', deleted: false }
+    meta: [ ]
+
+  'B-09 Project Admin of two projects adds to the second':
+    userId: 3
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    body:
+      name: 'Review'
+    query: [ ]
+    data: { id: 7, name: 'Review', deleted: false }
+    meta: [ ]
+
+  'C-01 Admin adds an activity to any project':
+    userId: 1
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    body:
+      name: 'Review'
+    query: [ ]
+    data: { id: 7, name: 'Review', deleted: false }
+    meta: [ ]
+
+  'C-04 Admin who is also a Project Admin adds to a project they do not administer':
+    userId: 6
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    body:
+      name: 'Review'
+    query: [ ]
+    data: { id: 7, name: 'Review', deleted: false }
+    meta: [ ]
+
+  'A-02 Project Admin adds an activity to a foreign project':
+    userId: 2
+    attributes:
+      projectId: 1
+    body:
+      name: 'Planted'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+  'A-07 Existing name on a foreign project answers 403, not a uniqueness error':
+    userId: 2
+    attributes:
+      projectId: 1
+    body:
+      name: 'Base'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+  'A-09 Project Admin adds to a deleted project they administered':
+    userId: 2
+    attributes:
+      projectId: 4
+    body:
+      name: 'Planted'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+  'A-10 Project Admin adds to a project id that does not exist':
+    userId: 2
+    attributes:
+      projectId: 999999
+    body:
+      name: 'Planted'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+  'C-03 Admin adds to a deleted project':
+    userId: 1
+    attributes:
+      projectId: 4
+    body:
+      name: 'Planted'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+Update:
+  'B-04 Project Admin renames an activity of own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+      id: 3
+    body:
+      name: 'QA Review'
+    query: [ ]
+    data: { id: 3, name: 'QA Review', deleted: false }
+    meta: [ ]
+
+  'B-09 Project Admin of two projects renames on the first':
+    userId: 3
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+      id: 1
+    body:
+      name: 'Renamed'
+    query: [ ]
+    data: { id: 1, name: 'Renamed', deleted: false }
+    meta: [ ]
+
+  'C-01 Admin renames an activity of any project':
+    userId: 1
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+      id: 1
+    body:
+      name: 'Renamed'
+    query: [ ]
+    data: { id: 1, name: 'Renamed', deleted: false }
+    meta: [ ]
+
+  'A-08 Own project in the URL with a foreign activity id':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+      id: 1
+    body:
+      name: 'Renamed'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\RecordNotFoundException'
+      message: 'Record Not Found'
+
+  'A-03 Project Admin renames an activity of a foreign project':
+    userId: 2
+    attributes:
+      projectId: 1
+      id: 1
+    body:
+      name: 'Renamed'
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+Delete:
+  'B-05 Project Admin deletes an unused activity of own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    body:
+      ids: [ 3 ]
+    query: [ ]
+    data: [ 3 ]
+    meta: [ ]
+
+  'B-06 Project Admin cannot delete an activity with logged time':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    body:
+      ids: [ 4 ]
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\BadRequestException'
+      message: 'Not Allowed to Delete Project Activities Which Have Time Logged Against'
+
+  'B-09 Project Admin of two projects deletes on the first':
+    userId: 3
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    body:
+      ids: [ 1 ]
+    query: [ ]
+    data: [ 1 ]
+    meta: [ ]
+
+  'C-01 Admin deletes an activity of any project':
+    userId: 1
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 1
+    body:
+      ids: [ 1 ]
+    query: [ ]
+    data: [ 1 ]
+    meta: [ ]
+
+  'A-08 Own project in the URL with a foreign activity id':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      projectId: 2
+    body:
+      ids: [ 1 ]
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\RecordNotFoundException'
+
+  'A-04 Project Admin deletes an activity of a foreign project':
+    userId: 2
+    attributes:
+      projectId: 1
+    body:
+      ids: [ 1 ]
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+CopyGetAll:
+  'B-07 Project Admin previews a copy from a foreign project into own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      toProjectId: 2
+      fromProjectId: 1
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 1, name: 'Base', unique: true }
+      - { id: 2, name: 'Logged', unique: true }
+    meta:
+      total: 2
+
+  'C-02 Admin previews a copy between any two projects':
+    userId: 1
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      toProjectId: 1
+      fromProjectId: 3
+    query: [ ]
+    body: [ ]
+    data:
+      - { id: 5, name: 'Base', unique: false }
+    meta:
+      total: 1
+
+  'A-06 Project Admin previews a copy into a foreign project':
+    userId: 2
+    attributes:
+      toProjectId: 1
+      fromProjectId: 2
+    query: [ ]
+    body: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
+
+CopyCreate:
+  'B-07 Project Admin copies from a foreign project into own project':
+    userId: 2
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      toProjectId: 2
+      fromProjectId: 1
+    body:
+      activityIds: [ 1 ]
+    query: [ ]
+    data: [ 1 ]
+    meta: [ ]
+
+  'B-08 Project Admin copies an activity whose name already exists':
+    userId: 3
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      toProjectId: 1
+      fromProjectId: 3
+    body:
+      activityIds: [ 5 ]
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\BadRequestException'
+      message: 'Already exist'
+
+  'C-02 Admin copies between any two projects':
+    userId: 1
+    services:
+      time.project_service: \OrangeHRM\Time\Service\ProjectService
+    attributes:
+      toProjectId: 1
+      fromProjectId: 2
+    body:
+      activityIds: [ 3, 4 ]
+    query: [ ]
+    data: [ 3, 4 ]
+    meta: [ ]
+
+  'A-05 Project Admin copies into a foreign project':
+    userId: 2
+    attributes:
+      toProjectId: 1
+      fromProjectId: 2
+    body:
+      activityIds: [ 3 ]
+    query: [ ]
+    exception:
+      class: '\OrangeHRM\Core\Api\V2\Exception\ForbiddenException'
+      message: 'Unauthorized'
