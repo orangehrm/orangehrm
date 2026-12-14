@@ -107,6 +107,10 @@ class ApiCatalog
 
         $classes = [];
         foreach ($this->routeMap->all() as $route) {
+            // Only the modules in scope get rows on the configuration screen.
+            if (!ApiModules::isServed($route->getModule())) {
+                continue;
+            }
             $apiClass = $route->getApiClass();
             if (!isset($classes[$apiClass])) {
                 $classes[$apiClass] = [

@@ -19,6 +19,7 @@
 
 namespace OrangeHRM\Mcp\Tool\Rest;
 
+use OrangeHRM\Mcp\Tool\ApiModules;
 use OrangeHRM\Mcp\Tool\ApiVerb;
 
 /**
@@ -70,6 +71,10 @@ class GenericToolFactory
                 // A verb this release does not serve gets no tool, so it cannot
                 // be dispatched even if its switch is on (M-15).
                 if (!in_array(ApiVerb::fromMethod($route->getMethod()), ApiVerb::supported(), true)) {
+                    continue;
+                }
+                // Modules outside the release's scope get no tool (scope decision).
+                if (!ApiModules::isServed($route->getModule())) {
                     continue;
                 }
                 $tools[$name] = new GenericTool(

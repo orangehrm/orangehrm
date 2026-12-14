@@ -81,7 +81,7 @@ class ApiCatalogTest extends KernelTestCase
     public function testRowLabelOverridesTheDerivedName(): void
     {
         $catalog = new ApiCatalog();
-        $apiClass = 'OrangeHRM\\Admin\\Api\\LocationAPI';
+        $apiClass = 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI';
 
         $renamed = $catalog->getGroupedByModule([
             $apiClass => ['label' => 'Office', ApiVerb::READ => true, 'sensitivity' => ApiSensitivity::NORMAL],
@@ -91,7 +91,7 @@ class ApiCatalogTest extends KernelTestCase
         $cleared = $catalog->getGroupedByModule([
             $apiClass => ['label' => null, ApiVerb::READ => true, 'sensitivity' => ApiSensitivity::NORMAL],
         ]);
-        $this->assertSame('Location', $cleared[0]['apis'][0]['label']);
+        $this->assertSame('Leave Type', $cleared[0]['apis'][0]['label']);
     }
 
     /**
@@ -102,7 +102,7 @@ class ApiCatalogTest extends KernelTestCase
     public function testOnlyClassesWithARowAreShown(): void
     {
         $catalog = new ApiCatalog();
-        $apiClass = 'OrangeHRM\\Admin\\Api\\LocationAPI';
+        $apiClass = 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI';
 
         $this->assertSame([], $catalog->getGroupedByModule([]), 'no rows means nothing to show');
 
@@ -143,7 +143,7 @@ class ApiCatalogTest extends KernelTestCase
     public function testFlagsAndSensitivityComeFromThePermissionMap(): void
     {
         $catalog = new ApiCatalog();
-        $apiClass = 'OrangeHRM\\Admin\\Api\\LocationAPI';
+        $apiClass = 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI';
 
         $groups = $catalog->getGroupedByModule([
             $apiClass => [
@@ -164,7 +164,7 @@ class ApiCatalogTest extends KernelTestCase
             }
         }
 
-        $this->assertNotNull($row, 'LocationAPI should be in the catalog');
+        $this->assertNotNull($row, 'LeaveTypeAPI should be in the catalog');
         $this->assertSame(ApiSensitivity::SENSITIVE, $row['sensitivity']);
 
         $enabled = [];
