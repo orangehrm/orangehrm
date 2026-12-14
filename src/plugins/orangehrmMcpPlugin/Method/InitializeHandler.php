@@ -73,9 +73,12 @@ class InitializeHandler implements MethodHandlerInterface
                 'name' => self::SERVER_NAME,
                 'version' => self::SERVER_VERSION,
             ],
+            // No tool named here: the administrator can switch any tool off, and
+            // a name that is refused would send the assistant to a dead end (M-13).
             'instructions' => 'OrangeHRM HR data. Every tool runs as the authenticated '
                 . 'OrangeHRM user and returns only what that user is permitted to see. '
-                . 'Call rest_get_pim_myself first to resolve who the user is.',
+                . 'Before answering questions about the user themselves, use the '
+                . 'available tools to identify who the user is.',
         ];
     }
 }
