@@ -152,7 +152,7 @@ class ApiCatalog
             $row = $permissionMap[$apiClass];
 
             $verbs = [];
-            foreach (ApiVerb::all() as $verb) {
+            foreach (ApiVerb::supported() as $verb) {
                 if (!isset($entry['verbs'][$verb])) {
                     continue;
                 }
@@ -162,6 +162,11 @@ class ApiCatalog
                     'enabled' => $row !== null && !empty($row[$verb]),
                     'risk' => ApiVerb::risk($verb),
                 ];
+            }
+            // A class with nothing this release serves has no row: there is no
+            // switch on the screen that could change it.
+            if ($verbs === []) {
+                continue;
             }
 
             $module = $entry['module'];
@@ -219,7 +224,7 @@ class ApiCatalog
     public function getCounts(array $permissionMap): array
     {
         $tools = [];
-        foreach (ApiVerb::all() as $verb) {
+        foreach (ApiVerb::supported() as $verb) {
             $tools[$verb] = ['available' => 0, 'enabled' => 0];
         }
 
@@ -232,12 +237,19 @@ class ApiCatalog
                 // rows underneath them.
                 continue;
             }
-            $classes++;
+            $served = false;
             foreach ($entry['verbs'] as $verb => $count) {
+                if (!isset($tools[$verb])) {
+                    continue;
+                }
+                $served = true;
                 $tools[$verb]['available'] += $count;
                 if (!empty($row[$verb])) {
                     $tools[$verb]['enabled'] += $count;
                 }
+            }
+            if ($served) {
+                $classes++;
             }
         }
 

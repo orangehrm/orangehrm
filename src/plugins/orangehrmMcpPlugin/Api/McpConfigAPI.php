@@ -81,6 +81,18 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
         return new EndpointResourceResult(ArrayModel::class, [
             self::PARAMETER_ENABLED => $policy->isEnabled(),
             self::PARAMETER_VERBS => $policy->getVerbSwitches(),
+            // The verbs this release serves, so the screen draws its switches
+            // and columns from the server rather than from its own list (M-15).
+            'verbOptions' => array_map(
+                static function (string $verb): array {
+                    return [
+                        'key' => $verb,
+                        'label' => ApiVerb::label($verb),
+                        'risk' => ApiVerb::risk($verb),
+                    ];
+                },
+                ApiVerb::supported()
+            ),
             self::PARAMETER_ALLOWED_ROLE_IDS => $policy->getAllowedRoleIds(),
             'readOnly' => $policy->isReadOnly(),
             // The grid, grouped so 190 rows arrive as 14 sections rather than

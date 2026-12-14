@@ -222,8 +222,8 @@ release date arrives.
 | M-10 | R-30 | Wrap `McpConfigAPI::update` in `beginTransaction / commitTransaction / rollBackTransaction`. | S |
 | M-11 (done 2026-12-14) | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
 | M-12 (done 2026-12-14) | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
-| M-13 | R-16 | `InitializeHandler`: drop the tool name from `instructions`, or build the sentence only if `rest_get_pim_myself` passes the gate. | S |
-| M-14 | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
+| M-13 (done 2026-12-14) | R-16 | `InitializeHandler`: drop the tool name from `instructions`, or build the sentence only if `rest_get_pim_myself` passes the gate. | S |
+| M-14 (done 2026-12-14) | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
 
 ---
 
@@ -261,6 +261,15 @@ tokens, long opaque strings and email addresses are replaced, and each message i
 characters. Redaction is pattern-based, so it will miss an employee number or name written in
 plain words. Covers dispatch failures, unexpected throwables and failed notifications. Tests:
 `McpFailureReportTest`.
+
+**M-15 status, 2026-12-14: done (not in the original list).** Write tools were built
+and only the switches stopped them, and the configuration screen hardcoded its verbs. Now
+`ApiVerb::supported()` is the one place a verb is declared as served (MVP: read only). The
+tool factory builds no tool for an unserved verb, the catalog and permission summary count only
+served verbs, and classes with no served verb get no row. The configuration screen takes its
+switches and columns from the server (`verbOptions`), and its warnings are keyed by risk tier.
+Enabling a verb later means adding it to `supported()`; the screen follows without a change.
+Tests: `ApiVerbTest`, `GenericToolFactoryTest`, updated `ApiCatalogTest`.
 
 ## 4. Deferred past MVP, and why
 

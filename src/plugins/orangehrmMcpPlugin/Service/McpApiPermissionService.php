@@ -112,12 +112,12 @@ class McpApiPermissionService
      */
     public function getSummary(): array
     {
-        $enabledVerbs = array_fill_keys(ApiVerb::all(), 0);
+        $enabledVerbs = array_fill_keys(ApiVerb::supported(), 0);
         $enabledClasses = 0;
 
         foreach ($this->getPermissionMap() as $row) {
             $any = false;
-            foreach (ApiVerb::all() as $verb) {
+            foreach (ApiVerb::supported() as $verb) {
                 if (!empty($row[$verb])) {
                     $enabledVerbs[$verb]++;
                     $any = true;

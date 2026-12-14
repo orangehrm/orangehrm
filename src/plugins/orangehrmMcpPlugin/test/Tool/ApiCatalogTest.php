@@ -70,7 +70,7 @@ class ApiCatalogTest extends KernelTestCase
             }
         }
 
-        $this->assertCount(count(ApiCatalogSeedTest::seed()), $seen);
+        $this->assertCount($this->servedClassCount($this->shippedMap()), $seen);
     }
 
     /**
@@ -171,9 +171,10 @@ class ApiCatalogTest extends KernelTestCase
         foreach ($row['verbs'] as $verb) {
             $enabled[$verb['verb']] = $verb['enabled'];
         }
+        // Only the verbs this release serves are offered, so the screen has no
+        // switch or column for update or delete, whatever the permission map says.
+        $this->assertSame([ApiVerb::READ], array_keys($enabled));
         $this->assertTrue($enabled[ApiVerb::READ]);
-        $this->assertFalse($enabled[ApiVerb::UPDATE]);
-        $this->assertTrue($enabled[ApiVerb::DELETE]);
     }
 
     /**
@@ -190,16 +191,16 @@ class ApiCatalogTest extends KernelTestCase
             $available += $pair['available'];
         }
 
-        $this->assertSame(count(ApiCatalogSeedTest::seed()), $counts['classes']);
+        $this->assertSame($this->servedClassCount($this->shippedMap()), $counts['classes']);
         $this->assertGreaterThan(
             $counts['classes'],
             $available,
             'there are more operations than API classes; a class exposes several'
         );
         $this->assertSame(
-            0,
-            $counts['tools'][ApiVerb::DELETE]['enabled'],
-            'no delete ships enabled'
+            ApiVerb::supported(),
+            array_keys($counts['tools']),
+            'counts cover only the verbs the release serves'
         );
     }
 
@@ -256,6 +257,21 @@ class ApiCatalogTest extends KernelTestCase
      *
      * @return array<string,string>
      */
+    /**
+     * Classes the screen can show: those with at least one route the release
+     * serves. A class whose only routes are writes has no row, by design.
+     */
+    private function servedClassCount(array $permissionMap): int
+    {
+        $served = 0;
+        foreach ((new ApiCatalog())->getClasses() as $apiClass => $entry) {
+            if (isset($permissionMap[$apiClass]) && isset($entry['verbs'][ApiVerb::READ])) {
+                $served++;
+            }
+        }
+        return $served;
+    }
+
     private function seededLabels(): array
     {
         $labels = [];

@@ -55,6 +55,27 @@ final class ApiVerb
     }
 
     /**
+     * The verbs this release serves. Only these get tools, catalog columns and
+     * switches on the configuration screen. A verb left out has no tools at all,
+     * so turning its switch on does nothing. Adding a verb here is the only change
+     * needed for the screen and the catalog to offer it (M-15).
+     *
+     * @return string[]
+     */
+    public static function supported(): array
+    {
+        return [self::READ];
+    }
+
+    /**
+     * Human label for a verb, for the configuration screen.
+     */
+    public static function label(string $verb): string
+    {
+        return ucfirst($verb);
+    }
+
+    /**
      * Anything unrecognised is treated as an update rather than a read: an
      * unknown method is not a safe method, and the conservative answer is the
      * one that stays behind a switch that ships off.
