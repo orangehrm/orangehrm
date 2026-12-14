@@ -217,8 +217,8 @@ release date arrives.
 
 | Id | Closes | Change | Size |
 |---|---|---|---|
-| M-08 | R-24 | In `McpController::handle` `catch (Throwable)` and in `ToolsCallHandler`, log `get_class`, message and the first 2 KB of the trace at `error` with the correlation id. Never the token; the tripwire test already guards that. | S |
-| M-09 | R-23 | In `McpConfigAPI::update`, after saving, one `McpOperatorLogger` line: actor user id, which keys changed, how many grid rows `saveFlags()` changed. No audit row, no diff table. | S |
+| M-08 (done 2026-12-14) | R-24 | In `McpController::handle` `catch (Throwable)` and in `ToolsCallHandler`, log `get_class`, message and the first 2 KB of the trace at `error` with the correlation id. Never the token; the tripwire test already guards that. | S |
+| M-09 (done 2026-12-14, with a table) | R-23 | In `McpConfigAPI::update`, after saving, one `McpOperatorLogger` line: actor user id, which keys changed, how many grid rows `saveFlags()` changed. No audit row, no diff table. | S |
 | M-10 | R-30 | Wrap `McpConfigAPI::update` in `beginTransaction / commitTransaction / rollBackTransaction`. | S |
 | M-11 | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
 | M-12 | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
@@ -226,6 +226,36 @@ release date arrives.
 | M-14 | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
 
 ---
+
+**M-09 status, 2026-12-14: done, with a table.** Each save that changes a setting or a tool
+writes one row to `ohrm_mcp_config_change_log` (migration 5.10, no foreign key to the actor, so
+a purged user's id stays on purpose). The row names the changed settings, the actor, the count of
+tools that changed, and a JSON `details` column: each changed setting's before and after value,
+role ids added and removed, and each changed tool's before and after flags. The save and the
+row commit in one transaction, which also completes M-10. The application log line is written at
+`warning`, because the logger records only warnings and above outside debug mode. Tests:
+`McpConfigChangeTest`, `ConfigChangeWriterTest`, `McpOperatorLoggerConfigChangeTest`,
+`MigrationSchemaTest`. Not covered: a database test that `update()` writes the row and rolls back
+on failure, and a fresh-install run of the migration.
+
+**M-08 status, 2026-12-14: done.** `McpConfigAPI::update()` snapshots the enabled
+switch, verb switches and allowed roles before the save, and compares after it.
+`saveApiPermissions()` now returns the DAO's changed-row count. One
+`mcp.config_changed` info line is written only when a setting or a grid row
+changed, so a no-op save writes nothing. The line holds the actor's user id, the
+names of the changed settings, and the row count, never values. Tests:
+`McpConfigChangeTest`, `McpOperatorLoggerConfigChangeTest`. Not covered: a test
+that `update()` itself writes the line, which needs the database.
+
+**M-08 status, 2026-12-14: done.** The cause is logged at `McpController`, not
+`ToolsCallHandler`, because the correlation id exists only there. The log record
+is built by `Service/McpFailureReport`: exception class and message for every
+cause in the chain, and the first 2 KB of the innermost trace with frame
+arguments left out. Exception messages are free text, so they are redacted first: bearer
+tokens, long opaque strings and email addresses are replaced, and each message is capped at 300
+characters. Redaction is pattern-based, so it will miss an employee number or name written in
+plain words. Covers dispatch failures, unexpected throwables and failed notifications. Tests:
+`McpFailureReportTest`.
 
 ## 4. Deferred past MVP, and why
 

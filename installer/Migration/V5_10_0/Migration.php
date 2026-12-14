@@ -93,6 +93,7 @@ class Migration extends AbstractMigration
         $this->seedAllowedRoles();
         $this->createPromptTable();
         $this->seedPrompts();
+        $this->createConfigChangeTable();
     }
 
     /**
@@ -612,5 +613,30 @@ class Migration extends AbstractMigration
     public function getVersion(): string
     {
         return '5.10.0';
+    }
+
+    /**
+     * One row per admin save that changed the MCP configuration (M-09). The
+     * record lives in the database rather than the application log, so it
+     * survives log rotation. Like the audit log it carries no foreign key to the
+     * actor: a purged user's id stays here on purpose.
+     */
+    private function createConfigChangeTable(): void
+    {
+        if ($this->getSchemaHelper()->tableExists(['ohrm_mcp_config_change_log'])) {
+            return;
+        }
+
+        $this->getSchemaHelper()->createTable('ohrm_mcp_config_change_log')
+            ->addColumn('id', Types::INTEGER, ['Autoincrement' => true, 'Notnull' => true])
+            ->addColumn('actor_user_id', Types::INTEGER, ['Notnull' => false])
+            ->addColumn('changed_settings', Types::STRING, ['Length' => 255, 'Notnull' => true])
+            ->addColumn('grid_rows_changed', Types::INTEGER, ['Notnull' => true, 'Default' => 0])
+            ->addColumn('details', Types::TEXT, ['Notnull' => true])
+            ->addColumn('created_at', Types::DATETIME_MUTABLE, ['Notnull' => true])
+            ->setPrimaryKey(['id'])
+            ->addIndex(['actor_user_id'], 'idx_mcp_config_change_actor')
+            ->addIndex(['created_at'], 'idx_mcp_config_change_created_at')
+            ->create();
     }
 }

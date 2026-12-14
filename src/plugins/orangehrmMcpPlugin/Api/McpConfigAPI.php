@@ -30,14 +30,19 @@ use OrangeHRM\Core\Api\V2\Validator\ParamRule;
 use OrangeHRM\Core\Api\V2\Validator\ParamRuleCollection;
 use OrangeHRM\Core\Api\V2\Validator\Rule;
 use OrangeHRM\Core\Api\V2\Validator\Rules;
+use OrangeHRM\Core\Traits\Auth\AuthUserTrait;
 use OrangeHRM\Core\Traits\ORM\EntityManagerHelperTrait;
+use Throwable;
 use OrangeHRM\Mcp\Controller\OAuthMetadataController;
+use OrangeHRM\Mcp\Audit\ConfigChangeWriter;
+use OrangeHRM\Mcp\Service\McpConfigChange;
 use OrangeHRM\Mcp\Service\McpHealthCheck;
 use OrangeHRM\Mcp\Tool\ApiCatalog;
 use OrangeHRM\Mcp\Tool\ApiSensitivity;
 use OrangeHRM\Mcp\Tool\ApiVerb;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
 use OrangeHRM\Mcp\Traits\Service\McpApiPermissionServiceTrait;
+use OrangeHRM\Mcp\Traits\Service\McpOperatorLoggerTrait;
 
 /**
  * Read and write the organisation's MCP access policy.
@@ -54,6 +59,8 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
 {
     use McpConfigPolicyTrait;
     use McpApiPermissionServiceTrait;
+    use McpOperatorLoggerTrait;
+    use AuthUserTrait;
     use EntityManagerHelperTrait;
 
     public const PARAMETER_ENABLED = 'enabled';
@@ -110,39 +117,89 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
     public function update(): EndpointResult
     {
         $policy = $this->getMcpConfigPolicy();
+        $connection = $this->getEntityManager()->getConnection();
+        $before = $this->currentSettings();
 
-        $policy->setEnabled(
-            $this->getRequestParams()->getBoolean(RequestParams::PARAM_TYPE_BODY, self::PARAMETER_ENABLED)
-        );
+        // The save and its record commit together: a change that cannot be
+        // recorded is rolled back rather than left unexplained (M-09, M-10).
+        $connection->beginTransaction();
+        try {
+            $policy->setEnabled(
+                $this->getRequestParams()->getBoolean(RequestParams::PARAM_TYPE_BODY, self::PARAMETER_ENABLED)
+            );
 
-        // Absent means "leave as it was"; present-but-empty means "clear it".
-        // The distinction matters because a caller that does not render a
-        // control must not silently wipe the setting behind it.
-        $verbs = $this->getRequestParams()->getArrayOrNull(
-            RequestParams::PARAM_TYPE_BODY,
-            self::PARAMETER_VERBS
-        );
-        if ($verbs !== null) {
-            $switches = [];
-            foreach (ApiVerb::all() as $verb) {
-                if (array_key_exists($verb, $verbs)) {
-                    $switches[$verb] = (bool) $verbs[$verb];
+            // Absent means "leave as it was"; present-but-empty means "clear it".
+            // The distinction matters because a caller that does not render a
+            // control must not silently wipe the setting behind it.
+            $verbs = $this->getRequestParams()->getArrayOrNull(
+                RequestParams::PARAM_TYPE_BODY,
+                self::PARAMETER_VERBS
+            );
+            if ($verbs !== null) {
+                $switches = [];
+                foreach (ApiVerb::all() as $verb) {
+                    if (array_key_exists($verb, $verbs)) {
+                        $switches[$verb] = (bool) $verbs[$verb];
+                    }
                 }
+                $policy->setVerbSwitches($switches);
             }
-            $policy->setVerbSwitches($switches);
+
+            $roleIds = $this->getRequestParams()->getArrayOrNull(
+                RequestParams::PARAM_TYPE_BODY,
+                self::PARAMETER_ALLOWED_ROLE_IDS
+            );
+            if ($roleIds !== null) {
+                $policy->setAllowedRoleIds($roleIds);
+            }
+
+            $toolChanges = $this->saveApiPermissions();
+
+            $after = $this->currentSettings();
+            $changedSettings = McpConfigChange::changedSettings($before, $after);
+            $recorded = $changedSettings !== [] || $toolChanges !== [];
+            if ($recorded) {
+                (new ConfigChangeWriter())->write(
+                    $connection,
+                    (int) $this->getAuthUser()->getUserId(),
+                    $changedSettings,
+                    McpConfigChange::details($before, $after, $toolChanges),
+                    count($toolChanges)
+                );
+            }
+
+            $connection->commit();
+        } catch (Throwable $e) {
+            $connection->rollBack();
+            throw $e;
         }
 
-        $roleIds = $this->getRequestParams()->getArrayOrNull(
-            RequestParams::PARAM_TYPE_BODY,
-            self::PARAMETER_ALLOWED_ROLE_IDS
-        );
-        if ($roleIds !== null) {
-            $policy->setAllowedRoleIds($roleIds);
+        // The application log repeats the record in one line, after the commit.
+        if ($recorded) {
+            $this->getMcpOperatorLogger()->logConfigChange(
+                (int) $this->getAuthUser()->getUserId(),
+                $changedSettings,
+                count($toolChanges)
+            );
         }
-
-        $this->saveApiPermissions();
 
         return $this->getOne();
+    }
+
+    /**
+     * The settings the admin screen can change, for before/after comparison.
+     *
+     * @return array<string, mixed>
+     */
+    private function currentSettings(): array
+    {
+        $policy = $this->getMcpConfigPolicy();
+
+        return [
+            'enabled' => $policy->isEnabled(),
+            'verbs' => $policy->getVerbSwitches(),
+            'allowed_role_ids' => $policy->getAllowedRoleIds(),
+        ];
     }
 
     /**
@@ -155,14 +212,14 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
      * Only classes the screen actually rendered are written; see the Dao, which
      * ignores names with no row.
      */
-    private function saveApiPermissions(): void
+    private function saveApiPermissions(): array
     {
         $rows = $this->getRequestParams()->getArrayOrNull(
             RequestParams::PARAM_TYPE_BODY,
             self::PARAMETER_API_PERMISSIONS
         );
         if ($rows === null) {
-            return;
+            return [];
         }
 
         $flags = [];
@@ -179,10 +236,12 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
         }
 
         $permissions = $this->getMcpApiPermissionService();
-        $permissions->getDao()->saveFlags($flags);
+        $changes = $permissions->getDao()->saveFlags($flags);
         // getOne() runs next and would otherwise answer from the map read
         // before the save.
         $permissions->reset();
+
+        return $changes;
     }
 
     /**

@@ -23,11 +23,13 @@ use OrangeHRM\Authentication\Auth\User as AuthUser;
 use OrangeHRM\Core\Controller\AbstractController;
 use OrangeHRM\Core\Controller\PublicControllerInterface;
 use OrangeHRM\Core\Traits\Auth\AuthUserTrait;
+use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Http\Response;
 use OrangeHRM\Mcp\JsonRpc\Envelope;
 use OrangeHRM\Mcp\JsonRpc\EnvelopeException;
 use OrangeHRM\Mcp\JsonRpc\ErrorCode;
+use OrangeHRM\Mcp\Service\McpFailureReport;
 use OrangeHRM\Mcp\Session\SessionContext;
 use OrangeHRM\Mcp\Traits\McpEnabledTrait;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
@@ -55,6 +57,7 @@ class McpController extends AbstractController implements PublicControllerInterf
     use McpDispatcherTrait;
     use McpSessionContextTrait;
     use McpOperatorLoggerTrait;
+    use LoggerTrait;
     use McpConfigPolicyTrait;
     use McpTokenClientResolverTrait;
 
@@ -198,12 +201,16 @@ class McpController extends AbstractController implements PublicControllerInterf
         try {
             $result = $this->getMcpDispatcher()->dispatch($envelope);
         } catch (EnvelopeException $e) {
+            if ($e->getCode() === ErrorCode::INTERNAL_ERROR) {
+                $this->logFailure($e, $correlationId, 'dispatch');
+            }
             $this->logCall($envelope, $correlationId, $e->getCode(), $startedAt);
             return $this->error($envelope->getId(), $e->getCode(), $e->getMessage(), array_merge(
                 $e->getErrorData(),
                 ['correlation_id' => $correlationId, 'session_id' => $this->getMcpSessionContext()->getSessionId()]
             ));
         } catch (Throwable $e) {
+            $this->logFailure($e, $correlationId, 'dispatch');
             $this->logCall($envelope, $correlationId, ErrorCode::INTERNAL_ERROR, $startedAt);
             return $this->error($envelope->getId(), ErrorCode::INTERNAL_ERROR, 'Internal error', [
                 'category' => ErrorCode::CATEGORY_INTERNAL,
@@ -223,6 +230,19 @@ class McpController extends AbstractController implements PublicControllerInterf
     }
 
     /**
+     * Writes the cause of an internal failure under the correlation id the
+     * client received, so the two can be matched (M-08). Only the failure is
+     * logged here; the request, the token and the arguments are not.
+     */
+    private function logFailure(Throwable $e, string $correlationId, string $where): void
+    {
+        $this->getLogger()->error(
+            'mcp.internal_error',
+            McpFailureReport::describe($e, $correlationId, $where)
+        );
+    }
+
+    /**
      * Notifications are fire-and-forget; an unknown one must not be an error.
      */
     private function dispatchNotification(Envelope $envelope, string $correlationId): void
@@ -233,6 +253,7 @@ class McpController extends AbstractController implements PublicControllerInterf
         try {
             $this->getMcpDispatcher()->dispatch($envelope);
         } catch (Throwable $e) {
+            $this->logFailure($e, $correlationId, 'notification');
             $this->getMcpOperatorLogger()->logCall(
                 $this->getMcpSessionContext()->getSessionId(),
                 $envelope->getMethod(),

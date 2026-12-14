@@ -80,10 +80,10 @@ class McpApiPermissionDao extends BaseDao
      * @param array<string,array<string,bool>> $flagsByApiClass
      * @return int rows actually changed
      */
-    public function saveFlags(array $flagsByApiClass): int
+    public function saveFlags(array $flagsByApiClass): array
     {
         if ($flagsByApiClass === []) {
-            return 0;
+            return [];
         }
 
         // Every row in one query, then matched in memory. The screen posts all
@@ -95,7 +95,7 @@ class McpApiPermissionDao extends BaseDao
             $rows[$entity->getApiName()] = $entity;
         }
 
-        $changed = 0;
+        $changes = [];
 
         foreach ($flagsByApiClass as $apiClass => $flags) {
             $row = $rows[$apiClass] ?? null;
@@ -117,17 +117,36 @@ class McpApiPermissionDao extends BaseDao
                 continue;
             }
 
+            // The before and after flags of every row that moved, keyed by the
+            // tool's API class. The config audit names these tools (M-09).
+            $changes[$apiClass] = [
+                'before' => $this->flagsOf($row),
+                'after' => ['read' => $read, 'create' => $create, 'update' => $update, 'delete' => $delete],
+            ];
+
             $row->setCanRead($read);
             $row->setCanCreate($create);
             $row->setCanUpdate($update);
             $row->setCanDelete($delete);
             $this->getEntityManager()->persist($row);
-            $changed++;
         }
 
-        if ($changed > 0) {
+        if ($changes !== []) {
             $this->getEntityManager()->flush();
         }
-        return $changed;
+        return $changes;
+    }
+
+    /**
+     * @return array{read: bool, create: bool, update: bool, delete: bool}
+     */
+    private function flagsOf(McpApiPermission $row): array
+    {
+        return [
+            'read' => $row->canRead(),
+            'create' => $row->canCreate(),
+            'update' => $row->canUpdate(),
+            'delete' => $row->canDelete(),
+        ];
     }
 }
