@@ -47,6 +47,11 @@ class AuthorizationController extends AbstractVueController implements PublicCon
     use ConsentGuardTrait;
 
     /**
+     * Session attribute holding the nonce of the consent form last rendered.
+     */
+    public const CONSENT_NONCE_ATTRIBUTE = 'oauth.consent_nonce';
+
+    /**
      * @inheritDoc
      */
     public function preRender(Request $request): void
@@ -78,6 +83,13 @@ class AuthorizationController extends AbstractVueController implements PublicCon
             $this->getLogger()->error($e->getMessage());
             $this->getLogger()->error($e->getTraceAsString());
         }
+
+        // One nonce per rendered consent form, kept in the session and echoed
+        // back in the POST body. A forged link cannot know it, and the
+        // OAuth2 consent handler spends it on first use (R-01 / M-07).
+        $consentNonce = bin2hex(random_bytes(16));
+        $this->getAuthUser()->setAttribute(self::CONSENT_NONCE_ATTRIBUTE, $consentNonce);
+        $component->addProp(new Prop('consent-nonce', Prop::TYPE_STRING, $consentNonce));
 
         $component->addProp(new Prop('params', Prop::TYPE_OBJECT, $psrRequest->getQueryParams()));
         if ($authRequest !== null) {

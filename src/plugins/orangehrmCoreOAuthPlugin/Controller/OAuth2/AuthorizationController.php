@@ -24,6 +24,7 @@ use OrangeHRM\Core\Controller\AbstractViewController;
 use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Core\Traits\UserRoleManagerTrait;
 use OrangeHRM\Framework\Http\Request;
+use OrangeHRM\OAuth\Controller\AuthorizationController as ConsentPageController;
 use OrangeHRM\OAuth\Dto\Entity\UserEntity;
 use OrangeHRM\OAuth\Traits\ConsentGuardTrait;
 use OrangeHRM\OAuth\Traits\OAuthServerTrait;
@@ -38,6 +39,11 @@ class AuthorizationController extends AbstractViewController
     use UserRoleManagerTrait;
     use OAuthServerTrait;
     use PsrHttpFactoryHelperTrait;
+
+    /**
+     * Body field carrying the nonce from the consent form.
+     */
+    public const CONSENT_NONCE_FIELD = 'consent_nonce';
 
     /**
      * @param Request $request
@@ -57,6 +63,10 @@ class AuthorizationController extends AbstractViewController
                 );
             }
 
+            // The consent form must have been rendered for this session. A
+            // link someone else built carries no nonce, so it is refused here.
+            $this->assertConsentNonce($request);
+
             $server = $this->getOAuthServer()->getServer();
             $psrRequest = $this->getPsrHttpFactoryHelper()->createPsr7Request($request);
             $authRequest = $server->validateAuthorizationRequest($psrRequest);
@@ -65,7 +75,7 @@ class AuthorizationController extends AbstractViewController
             $authRequest->setUser($user);
 
             $authorized = filter_var(
-                $psrRequest->getQueryParams()['authorized'],
+                $request->request->get('authorized'),
                 FILTER_VALIDATE_BOOLEAN,
                 FILTER_NULL_ON_FAILURE
             );
@@ -86,6 +96,24 @@ class AuthorizationController extends AbstractViewController
                     (OAuthServerException::serverError('An unexpected error has occurred'))
                         ->generateHttpResponse($psrResponse)
                 );
+        }
+    }
+
+    /**
+     * Compares the submitted nonce with the one stored when the form rendered.
+     * The stored value is spent on every attempt, right or wrong, so a
+     * captured submission cannot be replayed and a guess gets one try.
+     *
+     * @throws OAuthServerException when the nonce is missing, wrong or used up
+     */
+    private function assertConsentNonce(Request $request): void
+    {
+        $submitted = (string) $request->request->get(self::CONSENT_NONCE_FIELD, '');
+        $expected = (string) $this->getAuthUser()->getAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE, '');
+        $this->getAuthUser()->removeAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE);
+
+        if ($expected === '' || $submitted === '' || !hash_equals($expected, $submitted)) {
+            throw OAuthServerException::accessDenied('Consent form expired, start again');
         }
     }
 }

@@ -43,14 +43,14 @@
         <br />
         <oxd-form
           ref="authorizeForm"
-          method="GET"
+          method="POST"
           :action="submitUrl"
           @submit-valid="onSubmit"
         >
+          <!-- The OAuth parameters ride in the action URL, where the OAuth
+               server reads them. Only the decision and the nonce are posted. -->
           <input name="authorized" :value="authorized" type="hidden" />
-          <div v-for="(value, name) in params" :key="name">
-            <input :name="name" :value="value" type="hidden" />
-          </div>
+          <input name="consent_nonce" :value="consentNonce" type="hidden" />
           <div class="orangehrm-oauth-button-container">
             <oxd-button
               display-type="ghost"
@@ -119,6 +119,10 @@ export default {
       type: String,
       required: true,
     },
+    consentNonce: {
+      type: String,
+      default: null,
+    },
   },
   data() {
     return {
@@ -127,7 +131,8 @@ export default {
   },
   computed: {
     submitUrl() {
-      return urlFor('/oauth2/authorize/consent');
+      const query = new URLSearchParams(this.params).toString();
+      return urlFor('/oauth2/authorize/consent') + (query ? `?${query}` : '');
     },
   },
   methods: {

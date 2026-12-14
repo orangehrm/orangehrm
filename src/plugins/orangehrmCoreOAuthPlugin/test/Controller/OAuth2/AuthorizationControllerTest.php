@@ -22,24 +22,39 @@ namespace OrangeHRM\Tests\OAuth\Controller\OAuth2;
 use OrangeHRM\Authentication\Auth\User as AuthUser;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Services;
+use OrangeHRM\OAuth\Controller\AuthorizationController as ConsentPageController;
 use OrangeHRM\OAuth\Controller\OAuth2\AuthorizationController;
 use OrangeHRM\OAuth\Service\PsrHttpFactoryHelper;
 use OrangeHRM\Tests\Util\KernelTestCase;
 
 /**
  * Consent is the act that creates tokens, so it has to be reached by a person
- * signed in to OrangeHRM -- never by presenting a token.
+ * signed in to OrangeHRM -- never by presenting a token -- and it has to come
+ * from the consent form this session was shown, never from a link someone else
+ * built (R-01 / M-07).
  *
- * Without that, OAuthSubscriber (which authenticates a bearer on every route)
- * would let an access token authorise the minting of another one, for any
- * registered client, with the code readable straight off the 302 and no consent
- * screen ever drawn. That defeats the audience check entirely.
+ * Without the first, OAuthSubscriber (which authenticates a bearer on every
+ * route) would let an access token authorise the minting of another one, for
+ * any registered client, with the code readable straight off the 302 and no
+ * consent screen ever drawn.
  *
  * @group OAuth
  * @group Controller
  */
 class AuthorizationControllerTest extends KernelTestCase
 {
+    private const NONCE = 'a-nonce-the-form-was-rendered-with';
+
+    private const EXPIRED_MESSAGE = 'Consent form expired, start again';
+
+    /**
+     * Session attributes the mocked AuthUser reads and writes, so a nonce can
+     * be stored, spent and found missing on the next attempt.
+     *
+     * @var array<string, mixed>
+     */
+    private array $sessionAttributes = [];
+
     /**
      * @param int|null $oauthClientRowId set by OAuthSubscriber on a bearer
      *                                   request, absent on a session login
@@ -49,8 +64,21 @@ class AuthorizationControllerTest extends KernelTestCase
         $authUser = $this->getMockBuilder(AuthUser::class)->disableOriginalConstructor()->getMock();
         $authUser->method('isAuthenticated')->willReturn(true);
         $authUser->method('getAttribute')->willReturnCallback(
-            static function (string $name) use ($oauthClientRowId) {
-                return $name === AuthUser::OAUTH_CLIENT_ID ? $oauthClientRowId : null;
+            function (string $name, $default = null) use ($oauthClientRowId) {
+                if ($name === AuthUser::OAUTH_CLIENT_ID) {
+                    return $oauthClientRowId;
+                }
+                return $this->sessionAttributes[$name] ?? $default;
+            }
+        );
+        $authUser->method('setAttribute')->willReturnCallback(
+            function (string $name, $value): void {
+                $this->sessionAttributes[$name] = $value;
+            }
+        );
+        $authUser->method('removeAttribute')->willReturnCallback(
+            function (string $name): void {
+                unset($this->sessionAttributes[$name]);
             }
         );
 
@@ -65,26 +93,129 @@ class AuthorizationControllerTest extends KernelTestCase
         return new AuthorizationController();
     }
 
-    private function errorTypeOf(AuthorizationController $controller): string
+    /**
+     * Posts the form the way the consent page does: the OAuth parameters in the
+     * query string, the decision and nonce in the body.
+     *
+     * @return string the OAuth error type, or '' when the request got past the
+     *                guards and the OAuth server answered without an error
+     */
+    private function submit(AuthorizationController $controller, array $body = []): string
     {
-        $response = $controller->handle(Request::create('/oauth2/authorize/consent', 'GET'));
+        $request = Request::create('/oauth2/authorize/consent', 'POST', $body);
+        $response = $controller->handle($request);
 
-        return (string) json_decode($response->getContent(), true)['error'];
+        return (string) (json_decode($response->getContent(), true)['error'] ?? '');
+    }
+
+    /**
+     * The description of the refusal, so a nonce failure can be told apart from
+     * any other failure.
+     */
+    private function refusalMessage(AuthorizationController $controller, array $body = []): string
+    {
+        $request = Request::create('/oauth2/authorize/consent', 'POST', $body);
+        $response = $controller->handle($request);
+
+        return (string) (json_decode($response->getContent(), true)['error_description'] ?? '');
+    }
+
+    private function renderedForm(): void
+    {
+        $this->sessionAttributes[ConsentPageController::CONSENT_NONCE_ATTRIBUTE] = self::NONCE;
     }
 
     public function testConsentIsRefusedWhenTheRequestCarriesAnAccessToken(): void
     {
-        $this->assertSame('access_denied', $this->errorTypeOf($this->controllerFor(7)));
+        $this->renderedForm();
+
+        $this->assertSame(
+            'access_denied',
+            $this->submit($this->controllerFor(7), ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
     }
 
     /**
-     * The counterpart, and what makes the test above mean something: a session
-     * request reaches the OAuth server and fails there instead, on the request
-     * parameters this bare request does not carry. Any error but access_denied
-     * proves it got past the guard.
+     * A link someone else built carries no nonce, however well formed the rest
+     * of the request is.
      */
-    public function testASessionRequestReachesTheOAuthServer(): void
+    public function testConsentWithoutANonceIsRefused(): void
     {
-        $this->assertNotSame('access_denied', $this->errorTypeOf($this->controllerFor(null)));
+        $this->renderedForm();
+
+        $this->assertSame('access_denied', $this->submit($this->controllerFor(null), ['authorized' => 'true']));
+    }
+
+    public function testConsentWithAWrongNonceIsRefused(): void
+    {
+        $this->renderedForm();
+
+        $this->assertSame(
+            'access_denied',
+            $this->submit($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => 'guess'])
+        );
+    }
+
+    /**
+     * A nonce that was never rendered to this session, which is the attacker's
+     * position: a valid-looking value with nothing stored to match it.
+     */
+    public function testConsentWithNoRenderedFormIsRefused(): void
+    {
+        $this->assertSame(
+            'access_denied',
+            $this->submit($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
+    }
+
+    /**
+     * The counterpart, and what makes the refusals above mean something: a
+     * session request carrying the rendered nonce gets past the nonce guard and
+     * fails inside the OAuth server instead, on the parameters this bare request
+     * does not carry. The refusal's own wording is the signal, not the error
+     * type, because the bare request also fails with a generic error type.
+     */
+    public function testASessionRequestWithTheRenderedNonceReachesTheOAuthServer(): void
+    {
+        $this->renderedForm();
+
+        $this->assertNotSame(
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
+    }
+
+    /**
+     * Single use: the nonce is spent by the first attempt, so a captured
+     * submission cannot be posted again.
+     */
+    public function testTheNonceIsSpentByTheFirstAttempt(): void
+    {
+        $this->renderedForm();
+        $controller = $this->controllerFor(null);
+
+        $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE]);
+
+        $this->assertSame(
+            'access_denied',
+            $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
+    }
+
+    /**
+     * A wrong guess also spends the nonce, so an attacker gets one try per
+     * rendered form, not an unlimited number.
+     */
+    public function testAWrongGuessAlsoSpendsTheNonce(): void
+    {
+        $this->renderedForm();
+        $controller = $this->controllerFor(null);
+
+        $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => 'guess']);
+
+        $this->assertSame(
+            'access_denied',
+            $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
     }
 }
