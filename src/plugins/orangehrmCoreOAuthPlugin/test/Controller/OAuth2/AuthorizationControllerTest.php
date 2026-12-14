@@ -109,20 +109,22 @@ class AuthorizationControllerTest extends KernelTestCase
     }
 
     /**
-     * The description of the refusal, so a nonce failure can be told apart from
-     * any other failure.
+     * The refusal's own text, so a nonce failure can be told apart from any
+     * other failure.
      */
     private function refusalMessage(AuthorizationController $controller, array $body = []): string
     {
         $request = Request::create('/oauth2/authorize/consent', 'POST', $body);
         $response = $controller->handle($request);
 
-        return (string) (json_decode($response->getContent(), true)['error_description'] ?? '');
+        // The League library puts a refusal's own text in `hint`; `error_description`
+        // is always its generic access-denied sentence.
+        return (string) (json_decode($response->getContent(), true)['hint'] ?? '');
     }
 
     private function renderedForm(): void
     {
-        $this->sessionAttributes[ConsentPageController::CONSENT_NONCE_ATTRIBUTE] = self::NONCE;
+        $this->sessionAttributes[ConsentPageController::CONSENT_NONCE_ATTRIBUTE] = [self::NONCE];
     }
 
     public function testConsentIsRefusedWhenTheRequestCarriesAnAccessToken(): void
@@ -143,7 +145,10 @@ class AuthorizationControllerTest extends KernelTestCase
     {
         $this->renderedForm();
 
-        $this->assertSame('access_denied', $this->submit($this->controllerFor(null), ['authorized' => 'true']));
+        $this->assertSame(
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($this->controllerFor(null), ['authorized' => 'true'])
+        );
     }
 
     public function testConsentWithAWrongNonceIsRefused(): void
@@ -151,8 +156,8 @@ class AuthorizationControllerTest extends KernelTestCase
         $this->renderedForm();
 
         $this->assertSame(
-            'access_denied',
-            $this->submit($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => 'guess'])
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => 'guess'])
         );
     }
 
@@ -163,8 +168,8 @@ class AuthorizationControllerTest extends KernelTestCase
     public function testConsentWithNoRenderedFormIsRefused(): void
     {
         $this->assertSame(
-            'access_denied',
-            $this->submit($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($this->controllerFor(null), ['authorized' => 'true', 'consent_nonce' => self::NONCE])
         );
     }
 
@@ -197,25 +202,51 @@ class AuthorizationControllerTest extends KernelTestCase
         $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE]);
 
         $this->assertSame(
-            'access_denied',
-            $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
         );
     }
 
     /**
-     * A wrong guess also spends the nonce, so an attacker gets one try per
-     * rendered form, not an unlimited number.
+     * A wrong value spends nothing: the form the user really has open still
+     * works, so a bad submission cannot lock out a legitimate tab.
      */
-    public function testAWrongGuessAlsoSpendsTheNonce(): void
+    public function testAWrongGuessDoesNotSpendAnOpenForm(): void
     {
         $this->renderedForm();
         $controller = $this->controllerFor(null);
 
         $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => 'guess']);
 
+        $this->assertNotSame(
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+        );
+    }
+
+    /**
+     * Two tabs, two forms: rendering the page again must not close the first
+     * one. Each form's nonce works, and each works once (M-07 follow-up).
+     */
+    public function testAnOlderTabStillWorksAfterANewerRender(): void
+    {
+        $older = 'older-form-nonce';
+        $newer = 'newer-form-nonce';
+        $this->sessionAttributes[ConsentPageController::CONSENT_NONCE_ATTRIBUTE] = [$older, $newer];
+        $controller = $this->controllerFor(null);
+
+        $this->assertNotSame(
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($controller, ['authorized' => 'true', 'consent_nonce' => $older])
+        );
+        $this->assertNotSame(
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($controller, ['authorized' => 'true', 'consent_nonce' => $newer])
+        );
         $this->assertSame(
-            'access_denied',
-            $this->submit($controller, ['authorized' => 'true', 'consent_nonce' => self::NONCE])
+            self::EXPIRED_MESSAGE,
+            $this->refusalMessage($controller, ['authorized' => 'true', 'consent_nonce' => $older]),
+            'the older form is spent by its first use'
         );
     }
 }

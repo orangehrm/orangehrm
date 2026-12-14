@@ -100,20 +100,32 @@ class AuthorizationController extends AbstractViewController
     }
 
     /**
-     * Compares the submitted nonce with the one stored when the form rendered.
-     * The stored value is spent on every attempt, right or wrong, so a
-     * captured submission cannot be replayed and a guess gets one try.
+     * Accepts the submitted nonce only if it belongs to a form still open in
+     * this session, and spends that form's nonce. A captured submission cannot
+     * be replayed, because its nonce is gone after the first use.
      *
      * @throws OAuthServerException when the nonce is missing, wrong or used up
      */
     private function assertConsentNonce(Request $request): void
     {
         $submitted = (string) $request->request->get(self::CONSENT_NONCE_FIELD, '');
-        $expected = (string) $this->getAuthUser()->getAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE, '');
-        $this->getAuthUser()->removeAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE);
+        $openForms = (array) $this->getAuthUser()->getAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE, []);
 
-        if ($expected === '' || $submitted === '' || !hash_equals($expected, $submitted)) {
-            throw OAuthServerException::accessDenied('Consent form expired, start again');
+        // Only the form that matched is spent. A wrong value spends nothing, so
+        // a bad submission cannot close the other tabs' forms.
+        if ($submitted !== '') {
+            foreach ($openForms as $index => $nonce) {
+                if (is_string($nonce) && hash_equals($nonce, $submitted)) {
+                    unset($openForms[$index]);
+                    $this->getAuthUser()->setAttribute(
+                        ConsentPageController::CONSENT_NONCE_ATTRIBUTE,
+                        array_values($openForms)
+                    );
+                    return;
+                }
+            }
         }
+
+        throw OAuthServerException::accessDenied('Consent form expired, start again');
     }
 }

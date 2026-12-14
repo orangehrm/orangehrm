@@ -11,7 +11,7 @@ Approve or reject the change to the consent endpoint described below. It makes t
 moves:
 
 1. Consent is accepted only as a **POST**, not a GET with `authorized` in the query string.
-2. Every consent form carries a **single-use nonce** bound to the browser session.
+2. Every consent form carries a **single-use nonce** bound to the browser session. Several forms may be open at once, up to ten per session, so a second tab does not close the first.
 3. Consent is still refused to any bearer-authenticated request (already approved
    2026-09-27; restated here because it is part of the same flow).
 
@@ -38,8 +38,8 @@ tokens minting consent) was closed on 2026-09-27.
 | File | Change | Why |
 |---|---|---|
 | `config/routes.yaml` | `auth_oauth2_consent` methods `GET` → `POST` | A link cannot submit a form, so a crafted link can no longer grant consent. |
-| `Controller/AuthorizationController.php` (page) | Generates a 16-byte random nonce on every render, stores it in the session under `oauth.consent_nonce`, passes it to the Vue component as the `consent-nonce` prop. New constant `CONSENT_NONCE_ATTRIBUTE`. | The nonce is what the form must echo back. |
-| `Controller/OAuth2/AuthorizationController.php` (handler) | New `assertConsentNonce()` called after the bearer guard and before the OAuth server is touched. Compares with `hash_equals`, removes the stored value on every attempt, throws `access_denied` "Consent form expired, start again" on any mismatch. `authorized` is read from the POST body instead of the query string. New constant `CONSENT_NONCE_FIELD = 'consent_nonce'`. | Enforces the nonce; prevents replay; limits guessing to one try per rendered form. |
+| `Controller/AuthorizationController.php` (page) | Generates a 16-byte random nonce on every render, adds it to the session's set of open forms under `oauth.consent_nonce` (bounded to the newest ten), and passes it to the Vue component as the `consent-nonce` prop. New constants `CONSENT_NONCE_ATTRIBUTE` and `MAX_OPEN_CONSENT_FORMS`. | The nonce is what the form must echo back. |
+| `Controller/OAuth2/AuthorizationController.php` (handler) | New `assertConsentNonce()` called after the bearer guard and before the OAuth server is touched. Compares the submitted value with each open form's nonce using `hash_equals`. A match spends that form's nonce only. Anything else, including an empty value, throws `access_denied` "Consent form expired, start again" and spends nothing. `authorized` is read from the POST body instead of the query string. New constant `CONSENT_NONCE_FIELD = 'consent_nonce'`. | Enforces the nonce; prevents replay; a guess cannot close a form the user has open. |
 | `client/src/orangehrmCoreOAuthPlugin/pages/oauth/OAuthAuthorize.vue` | Form method `GET` → `POST`. OAuth parameters now sit in the action URL's query string (built from the `params` prop). Body carries only `authorized` and `consent_nonce`. New `consentNonce` prop. | The OAuth library reads its parameters from the query string, so they must stay there; only the decision and nonce move to the body. |
 | `test/Controller/OAuth2/AuthorizationControllerTest.php` | Rewritten for POST. Stateful session mock. Seven cases (section 6). | Covers the new refusals and single use. |
 
@@ -58,7 +58,7 @@ No new session keys beyond `oauth.consent_nonce`. No new tables.
    `POST /oauth2/authorize/consent?<OAuth params>` with body `authorized=…&consent_nonce=N`.
 4. The user clicks Allow or Deny. The browser posts the form.
 5. The handler refuses any bearer request (unchanged). It then checks the posted nonce
-   against the stored one, and removes the stored value whatever the result.
+   against the open forms, and spends the matching one. A non-matching value spends nothing.
 6. On a match, it runs the unchanged OAuth server path with `authorized` read from the body.
 
 ### Why this closes the gap
@@ -68,10 +68,11 @@ No new session keys beyond `oauth.consent_nonce`. No new tables.
 - **Forged form on another site.** Reading the nonce requires reading the consent page
   from a same-origin context. A cross-site page cannot read it, so it cannot submit a
   valid nonce. This holds even if a browser sends the session cookie on a cross-site POST.
-- **Replay.** The stored value is deleted on the first attempt, so a captured
-  submission fails the second time.
-- **Guessing.** A wrong value also spends the stored nonce. An attacker gets one try per
-  rendered form, and the 128-bit value is not guessable in practice anyway.
+- **Replay.** A form's nonce is deleted when it is used, so a captured submission
+  fails the second time.
+- **Guessing.** A wrong value spends nothing, so a bad submission cannot lock out a
+  legitimate tab. The 128-bit values are not guessable in practice, and the set of open
+  forms is capped at ten.
 - **Bearer consent.** Still refused before the nonce check runs, so a token can't
   consent to itself.
 
@@ -85,8 +86,8 @@ No new session keys beyond `oauth.consent_nonce`. No new tables.
 2. **Nonce in the session, not a separate table.** It reuses `AuthUser` session
    attributes, the same mechanism as `SESSION_TIMEOUT_REDIRECT_URL`. No schema change.
    Confirm this is acceptable versus a dedicated store.
-3. **A new nonce on every render.** Opening the consent page again invalidates the
-   previous form. See risk 1.
+3. **A nonce per render, up to ten open forms.** Opening the consent page again adds a
+   nonce and keeps the earlier ones. The oldest falls away past ten. See risk 1.
 4. **OAuth parameters stay in the query string of the POST.** This is forced by the
    OAuth library, which reads parameters from the query string. The alternative (moving
    them to the body) would require changing how the library is called. Confirm the
@@ -120,7 +121,8 @@ The seven consent cases:
    being the nonce message, because the bare test request fails inside the OAuth server
    with a generic error).
 6. Correct nonce posted twice → second attempt refused (single use).
-7. Wrong nonce then correct nonce → correct one refused (a guess spends the nonce).
+7. Wrong nonce then correct nonce → correct one accepted (a wrong value spends nothing).
+8. Two rendered forms: the older form still works after a newer render, and each works once.
 
 **Gaps not covered by tests:**
 - No test that `routes.yaml` accepts POST and rejects GET (router-level).
@@ -130,9 +132,9 @@ The seven consent cases:
 
 ## 7. Risks and behaviour changes
 
-1. **Two tabs.** Rendering the consent page again replaces the nonce. An older tab then
-   fails with "Consent form expired, start again" and the user must restart the flow.
-   Acceptable, but visible.
+1. **Two tabs.** Each open form keeps its own nonce, so an older tab still works after a
+   newer render, up to ten open forms. A form older than the ten newest is refused with
+   "Consent form expired, start again" and the user restarts the flow.
 2. **Session expiry between render and submit.** The nonce is gone with the session. The
    user sees the same expiry message. The sign-in redirect logic is unchanged.
 3. **Old bookmarks or cached pages.** A consent page rendered before deployment carries no
@@ -153,12 +155,18 @@ The seven consent cases:
 - **Weak test found and strengthened:** the original "reaches the OAuth server" test accepted
   any error type other than `access_denied`, which included `server_error`. It now checks the
   nonce refusal message.
+- **Refusal text read from the wrong field.** The refusal text is returned in the League
+  library's `hint` field, not `error_description`, which always carries the library's generic
+  access-denied sentence. The nonce tests had been checking the wrong field, so they proved less
+  than they claimed. They now read `hint`, and the refusal tests assert the nonce message.
+- **Earlier replay test asserted only the error type.** Both refusal paths return
+  `access_denied`, so it could not tell them apart. Fixed by the same change.
 
 ## 9. Questions for sign-off
 
 1. Approve the POST-only route and the session-bound nonce as described?
 2. Approve storing the nonce as an `AuthUser` session attribute?
-3. Accept that a second render of the consent page invalidates the first form?
+3. Accept up to ten open consent forms per session, each usable once?
 4. Accept deferring the `ohrm_screen` row (R-01 step 3)?
 5. Confirm no external integration calls the consent endpoint directly.
 

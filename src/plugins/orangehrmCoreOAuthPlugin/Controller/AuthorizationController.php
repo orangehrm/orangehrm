@@ -47,9 +47,14 @@ class AuthorizationController extends AbstractVueController implements PublicCon
     use ConsentGuardTrait;
 
     /**
-     * Session attribute holding the nonce of the consent form last rendered.
+     * Session attribute holding the nonces of the consent forms still open.
      */
     public const CONSENT_NONCE_ATTRIBUTE = 'oauth.consent_nonce';
+
+    /**
+     * Forms that may be open at once in one session, across tabs.
+     */
+    public const MAX_OPEN_CONSENT_FORMS = 10;
 
     /**
      * @inheritDoc
@@ -88,7 +93,14 @@ class AuthorizationController extends AbstractVueController implements PublicCon
         // back in the POST body. A forged link cannot know it, and the
         // OAuth2 consent handler spends it on first use (R-01 / M-07).
         $consentNonce = bin2hex(random_bytes(16));
-        $this->getAuthUser()->setAttribute(self::CONSENT_NONCE_ATTRIBUTE, $consentNonce);
+        // Each rendered form keeps its own nonce, so a form opened in another
+        // tab still works. The set is bounded: the oldest forms fall away.
+        $openForms = (array) $this->getAuthUser()->getAttribute(self::CONSENT_NONCE_ATTRIBUTE, []);
+        $openForms[] = $consentNonce;
+        $this->getAuthUser()->setAttribute(
+            self::CONSENT_NONCE_ATTRIBUTE,
+            array_slice($openForms, -self::MAX_OPEN_CONSENT_FORMS)
+        );
         $component->addProp(new Prop('consent-nonce', Prop::TYPE_STRING, $consentNonce));
 
         $component->addProp(new Prop('params', Prop::TYPE_OBJECT, $psrRequest->getQueryParams()));
