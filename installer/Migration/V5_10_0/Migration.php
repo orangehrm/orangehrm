@@ -22,12 +22,15 @@ namespace OrangeHRM\Installer\Migration\V5_10_0;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use OrangeHRM\Installer\Util\V1\AbstractMigration;
+use OrangeHRM\Installer\Util\V1\LangStringHelper;
 use Symfony\Component\Yaml\Yaml;
 use OrangeHRM\Mcp\Service\McpConfigPolicy;
 use OrangeHRM\Mcp\Tool\ApiSensitivity;
 
 class Migration extends AbstractMigration
 {
+    protected ?LangStringHelper $langStringHelper = null;
+
     /**
      * @inheritDoc
      */
@@ -94,6 +97,9 @@ class Migration extends AbstractMigration
         $this->createPromptTable();
         $this->seedPrompts();
         $this->createConfigChangeTable();
+        $this->addAccessTokenScopesColumn();
+        $this->addOAuthClientMcpAssistantColumn();
+        $this->getLangStringHelper()->insertOrUpdateLangStrings(__DIR__, 'admin');
     }
 
     /**
@@ -613,6 +619,48 @@ class Migration extends AbstractMigration
     public function getVersion(): string
     {
         return '5.10.0';
+    }
+
+    private function getLangStringHelper(): LangStringHelper
+    {
+        if ($this->langStringHelper === null) {
+            $this->langStringHelper = new LangStringHelper($this->getConnection());
+        }
+        return $this->langStringHelper;
+    }
+
+    /**
+     * Marks the OAuth clients that are AI assistants. Their consent must ask for
+     * mcp:read, so their tokens cannot be issued unscoped (R-27).
+     */
+    private function addOAuthClientMcpAssistantColumn(): void
+    {
+        if ($this->getSchemaHelper()->getTableColumn('ohrm_oauth2_client', 'is_mcp_assistant') !== null) {
+            return;
+        }
+        $this->getSchemaHelper()->addColumn(
+            'ohrm_oauth2_client',
+            'is_mcp_assistant',
+            Types::BOOLEAN,
+            ['Notnull' => true, 'Default' => false]
+        );
+    }
+
+    /**
+     * Scopes an access token was granted, so a read-only token can be refused
+     * writes after issue (R-27). Nullable: tokens issued before this carry none.
+     */
+    private function addAccessTokenScopesColumn(): void
+    {
+        if ($this->getSchemaHelper()->getTableColumn('ohrm_oauth2_access_token', 'scopes') !== null) {
+            return;
+        }
+        $this->getSchemaHelper()->addColumn(
+            'ohrm_oauth2_access_token',
+            'scopes',
+            Types::STRING,
+            ['Length' => 255, 'Notnull' => false]
+        );
     }
 
     /**

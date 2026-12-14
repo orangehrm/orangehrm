@@ -45,6 +45,12 @@ class AccessTokenRepository extends BaseDao implements AccessTokenRepositoryInte
         $accessCode->setClientId($accessTokenEntity->getClient()->getIdentifier());
         $accessCode->setUserId($accessTokenEntity->getUserIdentifier());
         $accessCode->setExpiryDateTime($accessTokenEntity->getExpiryDateTime());
+        $accessCode->setScopes(array_map(
+            static function ($scope): string {
+                return $scope->getIdentifier();
+            },
+            $accessTokenEntity->getScopes()
+        ));
 
         try {
             $this->persist($accessCode);

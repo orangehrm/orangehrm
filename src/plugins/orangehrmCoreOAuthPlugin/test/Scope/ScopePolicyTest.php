@@ -1,0 +1,123 @@
+<?php
+
+/**
+ * OrangeHRM is a comprehensive Human Resource Management (HRM) System that captures
+ * all the essential functionalities required for any enterprise.
+ * Copyright (C) 2006 OrangeHRM Inc., http://www.orangehrm.com
+ *
+ * OrangeHRM is free software: you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License as published by the Free Software Foundation, either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * OrangeHRM is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with OrangeHRM.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+namespace OrangeHRM\Tests\OAuth\Scope;
+
+use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\Tests\Util\TestCase;
+
+/**
+ * @group OAuth
+ * @group Scope
+ */
+class ScopePolicyTest extends TestCase
+{
+    public function testAReadOnlyTokenIsRefusedEveryWrite(): void
+    {
+        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
+            $this->assertTrue(
+                ScopePolicy::refuses([ScopePolicy::MCP_READ], $method, '/api/v2/leave/leave-requests'),
+                $method . ' must be refused for a read-only token'
+            );
+        }
+    }
+
+    public function testAReadOnlyTokenMayRead(): void
+    {
+        foreach (['GET', 'HEAD', 'OPTIONS'] as $method) {
+            $this->assertFalse(
+                ScopePolicy::refuses([ScopePolicy::MCP_READ], $method, '/api/v2/leave/leave-types'),
+                $method . ' is a read and must be allowed'
+            );
+        }
+    }
+
+    /**
+     * A token with no scope keeps the access it always had, so existing clients
+     * are unchanged.
+     */
+    public function testATokenWithNoScopeKeepsItsAccess(): void
+    {
+        $this->assertFalse(ScopePolicy::refuses([], 'DELETE', '/api/v2/leave/leave-requests/1'));
+    }
+
+    /**
+     * Every MCP call is a POST. The endpoint enforces its own rule, so the
+     * method rule must not stop it here.
+     */
+    public function testTheMcpEndpointIsExemptFromTheMethodRule(): void
+    {
+        $this->assertFalse(ScopePolicy::refuses([ScopePolicy::MCP_READ], 'POST', '/api/mcp'));
+        $this->assertFalse(ScopePolicy::refuses([ScopePolicy::MCP_READ], 'POST', '/orangehrm/index.php/api/mcp/'));
+    }
+
+    public function testAnotherPathEndingInMcpIsNotExempt(): void
+    {
+        $this->assertTrue(ScopePolicy::refuses([ScopePolicy::MCP_READ], 'POST', '/api/v2/mcp'));
+    }
+
+    public function testGrantsMcpOnlyWithTheScope(): void
+    {
+        $this->assertTrue(ScopePolicy::grantsMcp([ScopePolicy::MCP_READ]));
+        $this->assertFalse(ScopePolicy::grantsMcp([]));
+    }
+
+    /**
+     * A refresh that asks for less cannot strip mcp:read: the refreshed token keeps
+     * it (R-27, option 1).
+     */
+    public function testARefreshThatDropsMcpReadKeepsIt(): void
+    {
+        $this->assertSame(
+            [ScopePolicy::MCP_READ],
+            ScopePolicy::preserveOnRefresh([ScopePolicy::MCP_READ], [])
+        );
+    }
+
+    public function testARefreshThatKeepsMcpReadKeepsIt(): void
+    {
+        $this->assertSame(
+            [ScopePolicy::MCP_READ],
+            ScopePolicy::preserveOnRefresh([ScopePolicy::MCP_READ], [ScopePolicy::MCP_READ])
+        );
+    }
+
+    /**
+     * An unrestricted token refreshes with whatever scopes it asks for, as before.
+     */
+    public function testAnUnrestrictedTokenRefreshesAsItAsks(): void
+    {
+        $this->assertSame([], ScopePolicy::preserveOnRefresh([], []));
+    }
+
+    /**
+     * An AI-assistant client that does not ask for mcp:read must not get a code: a
+     * token without the scope would have full REST access (R-27).
+     */
+    public function testAnAssistantClientMustAskForMcpRead(): void
+    {
+        $this->assertTrue(ScopePolicy::refusesClient(true, []));
+        $this->assertFalse(ScopePolicy::refusesClient(true, [ScopePolicy::MCP_READ]));
+    }
+
+    public function testAnOrdinaryClientIsNotAffectedByTheRule(): void
+    {
+        $this->assertFalse(ScopePolicy::refusesClient(false, []));
+    }
+}

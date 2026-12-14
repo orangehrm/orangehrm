@@ -35,6 +35,7 @@ use OrangeHRM\Framework\Http\Response;
 use OrangeHRM\Framework\Http\Session\Session;
 use OrangeHRM\Framework\Services;
 use OrangeHRM\OAuth\Dto\CryptKey;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\OAuth\Repository\AccessTokenRepository;
 use OrangeHRM\OAuth\Server\BearerTokenValidator;
 use OrangeHRM\OAuth\Traits\PsrHttpFactoryHelperTrait;
@@ -104,6 +105,28 @@ class OAuthSubscriber extends AbstractEventSubscriber
                 // method. A consumer that must not serve tokens minted for
                 // another application has no other way to find out.
                 $this->getAuthUser()->setAttribute(AuthUser::OAUTH_CLIENT_ID, $accessToken->getClientId());
+
+                // A read-only token is refused writes here, before any controller
+                // runs, whichever surface it came in on (R-27). The MCP endpoint is
+                // exempt because every MCP call is a POST; it enforces its own limit.
+                $scopes = $accessToken->getScopes();
+                $this->getAuthUser()->setAttribute(ScopePolicy::ATTRIBUTE, $scopes);
+                $request = $event->getRequest();
+                if (ScopePolicy::refuses($scopes, $request->getMethod(), $request->getPathInfo())) {
+                    $event->setResponse(new Response(
+                        (string) json_encode([
+                            'error' => 'insufficient_scope',
+                            'error_description' => 'This access token is read-only and cannot change data.',
+                        ]),
+                        403,
+                        [
+                            'Content-Type' => 'application/json',
+                            'WWW-Authenticate' => 'Bearer error="insufficient_scope", scope="'
+                                . ScopePolicy::MCP_READ . '"',
+                        ]
+                    ));
+                    return;
+                }
             } catch (Throwable $e) {
                 $this->getLogger()->error($e->getMessage(), $e instanceof OAuthServerException ? [$e->getHint()] : []);
                 $this->handleException($event, $e);

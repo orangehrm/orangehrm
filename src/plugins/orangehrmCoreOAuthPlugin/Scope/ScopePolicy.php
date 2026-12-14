@@ -1,0 +1,102 @@
+<?php
+
+/**
+ * OrangeHRM is a comprehensive Human Resource Management (HRM) System that captures
+ * all the essential functionalities required for any enterprise.
+ * Copyright (C) 2006 OrangeHRM Inc., http://www.orangehrm.com
+ *
+ * OrangeHRM is free software: you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License as published by the Free Software Foundation, either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * OrangeHRM is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with OrangeHRM.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+namespace OrangeHRM\OAuth\Scope;
+
+/**
+ * OAuth scopes the server recognises, and the rule each one carries.
+ *
+ * A token that carries `mcp:read` may only read: GET, HEAD and OPTIONS. Any
+ * other method is refused with insufficient_scope, on REST and on MCP alike.
+ * A token without a scope keeps the access it has always had, so existing
+ * clients are unaffected (R-27).
+ *
+ * The MCP endpoint is exempt from the method rule, because every MCP call is a
+ * POST. It enforces its own limit instead: it refuses a token without
+ * `mcp:read`, and it dispatches only the verbs the release serves.
+ */
+final class ScopePolicy
+{
+    public const MCP_READ = 'mcp:read';
+
+    /** Request attribute carrying the scopes of the token that authenticated the request. */
+    public const ATTRIBUTE = 'oauth.scopes';
+
+    private const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+    /** Path suffix of the MCP endpoint, which enforces its own rules. */
+    private const MCP_PATH_SUFFIX = '/api/mcp';
+
+    /**
+     * @return string[] every scope the server will grant
+     */
+    public static function known(): array
+    {
+        return [self::MCP_READ];
+    }
+
+    /**
+     * @param string[] $scopes the scopes of the presenting token
+     */
+    public static function refuses(array $scopes, string $method, string $path): bool
+    {
+        if (!in_array(self::MCP_READ, $scopes, true)) {
+            return false;
+        }
+        if (in_array(strtoupper($method), self::READ_METHODS, true)) {
+            return false;
+        }
+        return substr(rtrim($path, '/'), -strlen(self::MCP_PATH_SUFFIX)) !== self::MCP_PATH_SUFFIX;
+    }
+
+    /**
+     * The scopes a refreshed token gets. A read-only token keeps its scopes however
+     * the refresh asked; any other token takes what it asked for.
+     *
+     * @param string[] $originalScopes scopes of the token being refreshed
+     * @param string[] $requestedScopes scopes the refresh asked for
+     * @return string[]
+     */
+    public static function preserveOnRefresh(array $originalScopes, array $requestedScopes): array
+    {
+        if (self::grantsMcp($originalScopes) && !self::grantsMcp($requestedScopes)) {
+            return $originalScopes;
+        }
+        return $requestedScopes;
+    }
+
+    /**
+     * An AI-assistant client must ask for mcp:read, or it would receive a token
+     * that works on the whole REST API with no restriction (R-27).
+     *
+     * @param string[] $requestedScopes
+     */
+    public static function refusesClient(bool $mcpAssistant, array $requestedScopes): bool
+    {
+        return $mcpAssistant && !self::grantsMcp($requestedScopes);
+    }
+
+    /**
+     * @param string[] $scopes
+     */
+    public static function grantsMcp(array $scopes): bool
+    {
+        return in_array(self::MCP_READ, $scopes, true);
+    }
+}

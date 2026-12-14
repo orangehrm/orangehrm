@@ -22,19 +22,23 @@ namespace OrangeHRM\OAuth\Repository;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
+use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 
 class ScopeRepository implements ScopeRepositoryInterface
 {
-    /**
-     * @inheritdoc
-     */
     public function getScopeEntityByIdentifier($identifier): ?ScopeEntityInterface
     {
-        return null; // For the moment OAuth scopes not supported in the application
+        if (!in_array($identifier, ScopePolicy::known(), true)) {
+            return null;
+        }
+        return new ScopeEntity($identifier);
     }
 
     /**
-     * @inheritdoc
+     * Grants only the scopes the server knows. A scope that was not requested is
+     * not added, so a client that asks for nothing receives a token with none,
+     * which keeps its access as it was.
      */
     public function finalizeScopes(
         array $scopes,
@@ -42,6 +46,11 @@ class ScopeRepository implements ScopeRepositoryInterface
         ClientEntityInterface $clientEntity,
         $userIdentifier = null
     ): array {
-        return []; // For the moment no scopes defined in the application
+        return array_values(array_filter(
+            $scopes,
+            static function (ScopeEntityInterface $scope): bool {
+                return in_array($scope->getIdentifier(), ScopePolicy::known(), true);
+            }
+        ));
     }
 }

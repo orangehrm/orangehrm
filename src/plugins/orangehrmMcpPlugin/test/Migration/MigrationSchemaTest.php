@@ -95,4 +95,43 @@ class MigrationSchemaTest extends TestCase
             'ohrm_mcp_config_change_log must carry no foreign key'
         );
     }
+
+    /**
+     * Tokens carry their scopes, so a read-only token can be refused writes
+     * after it is issued (R-27). The column is added with a guard, so both fresh
+     * installs and upgrades get it.
+     */
+    public function testAccessTokensGainAScopesColumn(): void
+    {
+        $source = $this->migrationSource();
+
+        $this->assertStringContainsString("'ohrm_oauth2_access_token'", $source);
+        $this->assertStringContainsString("'scopes'", $source);
+    }
+
+    /**
+     * The client flag that makes a client an AI assistant, so its consent requires
+     * mcp:read (R-27).
+     */
+    public function testOAuthClientsGainAnAssistantFlag(): void
+    {
+        $source = $this->migrationSource();
+
+        $this->assertStringContainsString("'ohrm_oauth2_client'", $source);
+        $this->assertStringContainsString("'is_mcp_assistant'", $source);
+    }
+
+    /**
+     * The admin form's label comes from the 5.10 translation file, which the
+     * migration loads, so the label is never shown as a raw key.
+     */
+    public function testTheAssistantLabelIsTranslatedByTheMigration(): void
+    {
+        $source = $this->migrationSource();
+        $this->assertStringContainsString("insertOrUpdateLangStrings(__DIR__, 'admin')", $source);
+
+        $file = __DIR__ . '/../../../../../installer/Migration/V5_10_0/lang-string/admin.yaml';
+        $this->assertFileExists($file);
+        $this->assertStringContainsString('ai_assistant_client', (string) file_get_contents($file));
+    }
 }

@@ -91,6 +91,16 @@
                 </oxd-grid-item>
               </oxd-grid>
             </oxd-grid-item>
+            <oxd-grid-item class="--offset-row-6">
+              <oxd-grid :cols="2" class="orangehrm-full-width-grid">
+                <oxd-grid-item class="orangehrm-field-row">
+                  <oxd-text tag="p" class="orangehrm-field-label">
+                    {{ $t('admin.ai_assistant_client') }}
+                  </oxd-text>
+                  <oxd-switch-input v-model="oAuthClient.mcpAssistant" />
+                </oxd-grid-item>
+              </oxd-grid>
+            </oxd-grid-item>
           </oxd-grid>
         </oxd-form-row>
 
@@ -127,6 +137,7 @@ const initialOAuthClient = {
   clientId: null,
   clientSecret: '********',
   confidential: false,
+  mcpAssistant: false,
 };
 
 export default {
@@ -221,6 +232,7 @@ export default {
           redirectUri: this.oAuthClient.redirectUri,
           enabled: this.oAuthClient.enabled,
           confidential: this.oAuthClient.confidential,
+          mcpAssistant: this.oAuthClient.mcpAssistant,
         })
         .then((response) => {
           const {data, meta} = response.data;
@@ -238,6 +250,7 @@ export default {
           redirectUri: this.oAuthClient.redirectUri,
           enabled: this.oAuthClient.enabled,
           confidential: this.oAuthClient.confidential,
+          mcpAssistant: this.oAuthClient.mcpAssistant,
         })
         .then((response) => {
           const {data, meta} = response.data;
@@ -257,6 +270,7 @@ export default {
       this.oAuthClient.enabled = data.enabled;
       this.oAuthClient.clientId = data.clientId;
       this.oAuthClient.confidential = data.confidential;
+      this.oAuthClient.mcpAssistant = data.mcpAssistant === true;
     },
   },
 };

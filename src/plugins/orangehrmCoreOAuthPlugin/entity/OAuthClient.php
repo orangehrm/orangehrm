@@ -74,6 +74,13 @@ class OAuthClient
     /**
      * @var bool
      *
+     * @ORM\Column(name="is_mcp_assistant", type="boolean", nullable=false)
+     */
+    private bool $mcpAssistant = false;
+
+    /**
+     * @var bool
+     *
      * @ORM\Column(name="enabled", type="boolean", nullable=false)
      */
     private bool $enabled = true;
@@ -164,6 +171,19 @@ class OAuthClient
     public function isConfidential(): bool
     {
         return $this->confidential;
+    }
+
+    /**
+     * Whether this client is an AI assistant, which must ask for mcp:read.
+     */
+    public function isMcpAssistant(): bool
+    {
+        return $this->mcpAssistant;
+    }
+
+    public function setMcpAssistant(bool $mcpAssistant): void
+    {
+        $this->mcpAssistant = $mcpAssistant;
     }
 
     /**

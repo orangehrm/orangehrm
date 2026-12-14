@@ -51,6 +51,7 @@ class OAuthClientModel implements Normalizable
                 'redirectUri',
                 ['isEnabled'],
                 ['isConfidential'],
+                ['isMcpAssistant'],
             ]
         );
         $this->setAttributeNames(
@@ -61,6 +62,7 @@ class OAuthClientModel implements Normalizable
                 'redirectUri',
                 'enabled',
                 'confidential',
+                'mcpAssistant',
             ]
         );
     }

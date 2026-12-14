@@ -25,7 +25,9 @@ use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Core\Traits\UserRoleManagerTrait;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\OAuth\Controller\AuthorizationController as ConsentPageController;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\UserEntity;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\OAuth\Traits\ConsentGuardTrait;
 use OrangeHRM\OAuth\Traits\OAuthServerTrait;
 use OrangeHRM\OAuth\Traits\PsrHttpFactoryHelperTrait;
@@ -80,6 +82,23 @@ class AuthorizationController extends AbstractViewController
                 FILTER_NULL_ON_FAILURE
             );
             $authRequest->setAuthorizationApproved($authorized === true);
+
+            $client = $authRequest->getClient();
+            $requested = array_map(
+                static function ($scope): string {
+                    return $scope->getIdentifier();
+                },
+                $authRequest->getScopes()
+            );
+            if (
+                $client instanceof ClientEntity
+                && ScopePolicy::refusesClient($client->isMcpAssistant(), $requested)
+            ) {
+                throw OAuthServerException::invalidScope(
+                    ScopePolicy::MCP_READ,
+                    $authRequest->getRedirectUri()
+                );
+            }
 
             $psrResponse = $this->getPsrHttpFactoryHelper()->createPsr7Response($this->getResponse());
             $psrResponse = $server->completeAuthorizationRequest($authRequest, $psrResponse);

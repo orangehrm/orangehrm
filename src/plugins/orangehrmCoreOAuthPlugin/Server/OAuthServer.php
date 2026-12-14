@@ -22,7 +22,7 @@ namespace OrangeHRM\OAuth\Server;
 use DateInterval;
 use League\OAuth2\Server\AuthorizationServer;
 use League\OAuth2\Server\Grant\AuthCodeGrant;
-use League\OAuth2\Server\Grant\RefreshTokenGrant;
+use OrangeHRM\OAuth\Grant\ScopePreservingRefreshTokenGrant;
 use OrangeHRM\Core\Traits\Service\ConfigServiceTrait;
 use OrangeHRM\OAuth\Dto\CryptKey;
 use OrangeHRM\OAuth\Repository\AccessTokenRepository;
@@ -79,7 +79,7 @@ class OAuthServer
             $grant = new AuthCodeGrant($this->authCodeRepository, $this->refreshTokenRepository, $this->authCodeTTL);
             $grant->setRefreshTokenTTL($this->refreshTokenTTL);
 
-            $refreshTokenGrant = new RefreshTokenGrant($this->refreshTokenRepository);
+            $refreshTokenGrant = new ScopePreservingRefreshTokenGrant($this->refreshTokenRepository);
             $refreshTokenGrant->setRefreshTokenTTL($this->refreshTokenTTL);
 
             $this->oauthServer->enableGrantType($grant, $this->accessTokenTTL);

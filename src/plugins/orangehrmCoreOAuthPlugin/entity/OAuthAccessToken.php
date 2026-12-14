@@ -75,6 +75,34 @@ class OAuthAccessToken
     private bool $revoked = false;
 
     /**
+     * Space-separated scopes the token was granted, or null for a token with
+     * none (which keeps the access it always had).
+     *
+     * @var string|null
+     *
+     * @ORM\Column(name="scopes", type="string", length=255, nullable=true)
+     */
+    private ?string $scopes = null;
+
+    /**
+     * @return string[]
+     */
+    public function getScopes(): array
+    {
+        return $this->scopes === null || $this->scopes === ''
+            ? []
+            : explode(' ', $this->scopes);
+    }
+
+    /**
+     * @param string[] $scopes
+     */
+    public function setScopes(array $scopes): void
+    {
+        $this->scopes = $scopes === [] ? null : implode(' ', $scopes);
+    }
+
+    /**
      * @return int
      */
     public function getId(): int

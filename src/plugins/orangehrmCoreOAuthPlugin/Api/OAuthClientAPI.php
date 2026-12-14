@@ -48,6 +48,7 @@ class OAuthClientAPI extends Endpoint implements CrudEndpoint
     public const PARAMETER_REDIRECT_URI = 'redirectUri';
     public const PARAMETER_ENABLED = 'enabled';
     public const PARAMETER_CONFIDENTIAL = 'confidential';
+    public const PARAMETER_MCP_ASSISTANT = 'mcpAssistant';
     public const PARAMETER_CLIENT_SECRET = 'clientSecret';
 
     public const PARAM_RULE_NAME_MAX_LENGTH = 80;
@@ -197,6 +198,10 @@ class OAuthClientAPI extends Endpoint implements CrudEndpoint
             ),
             new ParamRule(
                 self::PARAMETER_CONFIDENTIAL,
+                new Rule(Rules::BOOL_VAL)
+            ),
+            new ParamRule(
+                self::PARAMETER_MCP_ASSISTANT,
                 new Rule(Rules::BOOL_VAL)
             ),
         ];
@@ -414,6 +419,14 @@ class OAuthClientAPI extends Endpoint implements CrudEndpoint
                 RequestParams::PARAM_TYPE_BODY,
                 self::PARAMETER_CONFIDENTIAL,
                 true
+            )
+        );
+
+        $oauthClient->setMcpAssistant(
+            $this->getRequestParams()->getBoolean(
+                RequestParams::PARAM_TYPE_BODY,
+                self::PARAMETER_MCP_ASSISTANT,
+                false
             )
         );
     }
