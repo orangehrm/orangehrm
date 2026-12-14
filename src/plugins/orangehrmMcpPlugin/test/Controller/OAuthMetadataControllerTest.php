@@ -43,30 +43,31 @@ class OAuthMetadataControllerTest extends KernelTestCase
 
     /**
      * These URLs are built from the caller's own forwarded headers, so the
-     * response varies by requester. A shared cache stores it under a key that
-     * ignores those headers, which is how one crafted request ends up telling
-     * every later client that the token endpoint is on a host the attacker
-     * chose. `private` keeps the client-side caching everyone actually wants and
-     * keeps it out of caches that would hand it to someone else.
+     * response varies by requester. Nothing may store it: a shared cache keys
+     * it without those headers, and `private` would still rely on the browser
+     * cache being used only by its requester (M-05 / R-10).
      */
-    public function testDiscoveryIsCacheableByTheClientButNotByAShieldCache(): void
+    public function testDiscoveryIsNotStoredAnywhere(): void
     {
         $header = (new OAuthMetadataController())
             ->authorizationServer($this->request())
             ->headers->get('Cache-Control');
 
-        $this->assertStringContainsString('private', $header);
+        // The framework appends `private` to a header without `public`; no-store
+        // is the directive that forbids storage, and it must be present.
+        $this->assertStringContainsString('no-store', $header);
         $this->assertStringNotContainsString('public', $header);
-        $this->assertStringContainsString('max-age=3600', $header, 'clients should still cache discovery');
     }
 
-    public function testProtectedResourceDocumentIsCachedTheSameWay(): void
+    public function testProtectedResourceDocumentIsNotStoredAnywhere(): void
     {
         $header = (new OAuthMetadataController())
             ->protectedResource($this->request())
             ->headers->get('Cache-Control');
 
-        $this->assertStringContainsString('private', $header);
+        // The framework appends `private` to a header without `public`; no-store
+        // is the directive that forbids storage, and it must be present.
+        $this->assertStringContainsString('no-store', $header);
         $this->assertStringNotContainsString('public', $header);
     }
 

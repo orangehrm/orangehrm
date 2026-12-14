@@ -38,7 +38,7 @@ need the architect's sign-off against D7. Tick the checklist there as items land
 
 **Release plan.** [`docs/MVP-RELEASE-PATH.md`](docs/MVP-RELEASE-PATH.md)
 (2026-09-28) triages the open review items against a read-only MVP: seven must-do
-fixes (`M-01` … `M-07`), seven small should-dos, an explicit deferred list, and a
+fixes (`M-01` … `M-07`; as of 2026-12-14 six are done and `M-07` awaits architect sign-off), seven small should-dos, an explicit deferred list, and a
 real-instance release checklist. Work from that document; the review keeps the
 detail and the checklist.
 

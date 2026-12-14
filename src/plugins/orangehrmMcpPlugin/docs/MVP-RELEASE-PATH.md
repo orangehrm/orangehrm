@@ -35,7 +35,13 @@ OAuth plugin tests green; `php-cs-fixer --dry-run` clean; last commit `962c8453d
 
 Seven items. All but one are inside `orangehrmMcpPlugin`.
 
+**Status, 2026-12-14:** M-01, M-02, M-03, M-04 and M-05 are done. M-06 is moot
+(the approved-client list was removed). M-07 is done in code and tests and waits
+on architect sign-off. Each item below carries its own status line.
+
 ### M-01 — Clamp `limit`, cap tool result size (closes R-03) — plugin, S
+
+**Status: done 2026-12-14.** `RestDispatcher::MAX_LIMIT` = 100; `ToolsCallHandler::MAX_RESULT_BYTES` = 200 000, refused not truncated. Tests: `RestDispatcherTest`, `ToolsCallHandlerTest`.
 
 **Why.** `Endpoint.php:162` treats `limit=0` as unlimited. One tool call with
 `{"limit": 0}` dumps a table. This is the only open item that widens what a user
@@ -68,6 +74,8 @@ payload → error result.
 
 ### M-02 — Stop `clientInfo.name` overwriting the resolved client id (closes the rest of R-19) — plugin, S
 
+**Status: done in code 2026-12-14, test outstanding.** The `clientInfo` block is removed from `McpController::handle`. The `McpControllerTest` case has not been written.
+
 **Why.** `McpController::handle` sets the token's client id, then the
 `initialize` payload's self-reported name replaces it. The audit column is
 supposed to name the OAuth client, and this is the one row (initialize) where it
@@ -80,6 +88,8 @@ reported name is wanted later, it needs its own column; do not add one now.
 context client id is still the resolved one.
 
 ### M-03 — Audit every `tools/call` (closes R-18) — plugin, S
+
+**Status: done 2026-12-14.** Unknown-tool refusals (`unknown_tool`) and policy refusals (`denied_policy`) are audited through one `audit()` helper. Tests: `ToolsCallHandlerTest`.
 
 **Why.** Refused calls (policy gate, unknown tool) are exactly what an
 administrator reviewing an incident wants to see, and the docblock already
@@ -99,6 +109,8 @@ called with it; and that an `AuditWriter` throwing `AUDIT_WRITE_FAILED` override
 a successful dispatch (NFR-R3, never tested).
 
 ### M-04 — `WWW-Authenticate` on every 401 from `/api/mcp` (closes R-08) — plugin, S
+
+**Status: done 2026-12-14.** `Subscriber/McpUnauthorizedHeaderSubscriber` matches on the path, not the route, because the OAuth layer refuses before routing. The header string is shared through `McpController::wwwAuthenticateHeader()`. Tests: `McpUnauthorizedHeaderSubscriberTest`.
 
 **Why.** An expired token is refused by `OAuthSubscriber::handleException` with a
 bare 401. The spec requires the `resource_metadata` pointer on every 401; without
@@ -133,6 +145,8 @@ another route and 200 on the MCP route are untouched.
 
 ### M-05 — Stop publicly caching the discovery documents (narrows R-10) — plugin, S
 
+**Status: done 2026-12-14, as `no-store` (the smallest fix below).** The framework appends `private` to any cache header without `public`, so the response reads `no-store, private`; `no-store` is the directive that forbids storage. The SETUP.md note on the TLS gate is in place.
+
 **Why.** `OAuthMetadataController::json` sets `Cache-Control: public,
 max-age=3600` on documents built from client-supplied `X-Forwarded-*` headers.
 Any shared cache in front of the origin turns a single forged request into an
@@ -148,6 +162,8 @@ deployment guard, not a control.
 
 ### M-06 — Validate `approvedClientIds` on save (narrows R-31) — plugin, S
 
+**Status: moot, 2026-12-14.** The approved-client list was removed (commit `543dd25e2`), so there is nothing to validate.
+
 **Why.** Enforcement switches on the moment the list is non-empty. A typo
 through the API locks every client out with "This application is not approved",
 and there is no UI to see or fix the list (R-32 stays deferred). Validating the
@@ -162,6 +178,8 @@ listing the unknown ids. Ten lines.
 **Tests.** `McpConfigAPITest` (new): unknown id → 422; known id saved.
 
 ### M-07 — Consent nonce (closes the remaining half of R-01) — OAuth plugin, S, **needs architect sign-off**
+
+**Status: done in code and tests 2026-12-14; awaiting sign-off.** Consent is POST-only, the nonce is session-bound and single use, and the form posts only `authorized` and `consent_nonce`. The full write-up is `docs/ARCHITECT-SIGNOFF-CORE-OAUTH.md`. Not merged until the architect signs off. The Vue bundle needs rebuilding before release checklist item 7 can pass.
 
 **Why.** After `ConsentGuardTrait` the strong variant is closed. What remains: a
 signed-in user who follows a crafted `/oauth2/authorize/consent?…&authorized=true`

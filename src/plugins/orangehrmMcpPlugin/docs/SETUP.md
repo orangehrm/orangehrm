@@ -72,7 +72,9 @@ believe one token specifically has leaked, disable or delete its client.
 - OrangeHRM 5.10 (this branch). Confirm with `php bin/console mcp:doctor`.
 - The `mcp` module enabled. It ships enabled.
 - **TLS.** The server refuses MCP requests over plain HTTP unless the host is
-  localhost. Behind a reverse proxy, forward `X-Forwarded-Proto`.
+  localhost. Behind a reverse proxy, forward `X-Forwarded-Proto`. The check
+  honours that header from any caller, so it is a deployment guard, not a
+  control: it does not stop a client that sets the header itself.
 
 ## 2. Register an OAuth client
 

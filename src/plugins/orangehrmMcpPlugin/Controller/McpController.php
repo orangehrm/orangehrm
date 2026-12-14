@@ -185,10 +185,6 @@ class McpController extends AbstractController implements PublicControllerInterf
             ));
         }
 
-        if (isset($payload['params']['clientInfo']['name'])) {
-            $this->getMcpSessionContext()->setClientId((string) $payload['params']['clientInfo']['name']);
-        }
-
         // Notifications get no body. Streamable HTTP wants 202 Accepted here.
         if ($envelope->isNotification()) {
             $this->dispatchNotification($envelope, $correlationId);
@@ -261,16 +257,26 @@ class McpController extends AbstractController implements PublicControllerInterf
         $response = $this->getResponse();
         $response->setStatusCode(Response::HTTP_UNAUTHORIZED);
         $response->headers->set('Content-Type', 'application/json');
-        $response->headers->set(
-            'WWW-Authenticate',
-            sprintf('Bearer realm="OrangeHRM MCP", resource_metadata="%s"', $metadataUrl)
-        );
+        $response->headers->set('WWW-Authenticate', self::wwwAuthenticateHeader($request));
         $response->setContent(Envelope::encodeError(null, ErrorCode::UNAUTHENTICATED, 'Unauthenticated', [
             'category' => ErrorCode::CATEGORY_AUTHORIZATION,
             'correlation_id' => $correlationId,
             'resource_metadata' => $metadataUrl,
         ]));
         return $response;
+    }
+
+    /**
+     * The Bearer challenge with its RFC 9728 pointer. Shared with the subscriber
+     * that adds it to 401s the OAuth layer produces before this controller runs
+     * (an expired token), so every 401 on /api/mcp says where to start again.
+     */
+    public static function wwwAuthenticateHeader(Request $request): string
+    {
+        $metadataUrl = OAuthMetadataController::getAppOrigin($request)
+            . OAuthMetadataController::PROTECTED_RESOURCE_PATH;
+
+        return sprintf('Bearer realm="OrangeHRM MCP", resource_metadata="%s"', $metadataUrl);
     }
 
     /**

@@ -42,6 +42,11 @@ class ToolsCallHandler implements MethodHandlerInterface
 {
     use AuthUserTrait;
 
+    /**
+     * Largest tool result returned to the assistant, in bytes (M-01 / R-03).
+     */
+    public const MAX_RESULT_BYTES = 200000;
+
     private ToolRegistry $registry;
 
     private RestDispatcher $dispatcher;
@@ -104,6 +109,9 @@ class ToolsCallHandler implements MethodHandlerInterface
 
         $tool = $this->registry->get($name);
         if ($tool === null) {
+            // Refusals are audited too (M-03): an unknown name is exactly what
+            // someone reviewing an incident wants to see.
+            $this->audit($name, '', '', $arguments, 'unknown_tool', 0);
             throw new EnvelopeException(
                 ErrorCode::METHOD_NOT_FOUND,
                 sprintf('Unknown tool `%s`', $name),
@@ -116,6 +124,14 @@ class ToolsCallHandler implements MethodHandlerInterface
         // verb switches and the per-class permission rows alike.
         if (!$this->gate->isAllowed($tool)) {
             $verbBlock = $this->gate->isBlockedByVerbSwitch($tool);
+            $this->audit(
+                $tool->getName(),
+                $tool->getPath(),
+                strtoupper($tool->getVerb()),
+                $arguments,
+                'denied_policy',
+                0
+            );
             throw new EnvelopeException(
                 $verbBlock ? ErrorCode::READ_ONLY_MODE : ErrorCode::UNAUTHENTICATED,
                 $this->gate->refusalReason($tool),
@@ -149,16 +165,13 @@ class ToolsCallHandler implements MethodHandlerInterface
 
         // Audit first, then decide what to return. A failure to audit overrides
         // whatever the call produced (NFR-R3).
-        $this->auditWriter->write(
-            $this->resolveUserId(),
-            $this->sessionContext->getSessionId(),
+        $this->audit(
             $tool->getName(),
             $tool->getPath(),
             strtoupper($tool->getVerb()),
             $arguments,
             $status,
-            $latencyMs,
-            $this->sessionContext->getClientId()
+            $latencyMs
         );
 
         if ($thrown instanceof EnvelopeException) {
@@ -192,10 +205,29 @@ class ToolsCallHandler implements MethodHandlerInterface
             : ($payload['data'] ?? $payload);
 
         $text = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        if ($text === false) {
+            $text = '{}';
+        }
+
+        // A half document is worse than a refusal the model can act on, so an
+        // oversized result is replaced whole, never truncated (M-01).
+        if (strlen($text) > self::MAX_RESULT_BYTES) {
+            return [
+                'content' => [[
+                    'type' => 'text',
+                    'text' => sprintf(
+                        'Result too large (%d bytes, limit %d). Narrow the query or page with `offset`.',
+                        strlen($text),
+                        self::MAX_RESULT_BYTES
+                    ),
+                ]],
+                'isError' => true,
+            ];
+        }
 
         $result = [
             'content' => [
-                ['type' => 'text', 'text' => $text === false ? '{}' : $text],
+                ['type' => 'text', 'text' => $text],
             ],
             'isError' => $isError,
         ];
@@ -205,6 +237,27 @@ class ToolsCallHandler implements MethodHandlerInterface
         }
 
         return $result;
+    }
+
+    private function audit(
+        string $toolName,
+        string $path,
+        string $verb,
+        array $arguments,
+        string $status,
+        int $latencyMs
+    ): void {
+        $this->auditWriter->write(
+            $this->resolveUserId(),
+            $this->sessionContext->getSessionId(),
+            $toolName,
+            $path,
+            $verb,
+            $arguments,
+            $status,
+            $latencyMs,
+            $this->sessionContext->getClientId()
+        );
     }
 
     private function resolveUserId(): ?int
