@@ -27,6 +27,8 @@ use OrangeHRM\Entity\OAuthClient;
 use OrangeHRM\Framework\Services;
 use OrangeHRM\Mcp\Command\McpDoctorCommand;
 use OrangeHRM\Mcp\Service\McpConfigPolicy;
+use OrangeHRM\Mcp\Service\McpHealthCheck;
+use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
 use OrangeHRM\Tests\Util\KernelTestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -83,7 +85,42 @@ class McpDoctorCommandTest extends KernelTestCase
             Services::MCP_CONFIG_POLICY => $policy,
         ]);
 
-        $command = new McpDoctorCommand();
+        $available = $opts['tool_descriptions'] ?? true;
+        $command = new class ($available) extends McpDoctorCommand {
+            /** @var bool */
+            private $toolDescriptionsAvailable;
+
+            public function __construct(bool $toolDescriptionsAvailable)
+            {
+                parent::__construct();
+                $this->toolDescriptionsAvailable = $toolDescriptionsAvailable;
+            }
+
+            protected function createHealthCheck(): McpHealthCheck
+            {
+                // The release build generates the document; the test does not
+                // depend on whether this checkout has one.
+                return new McpHealthCheck(new class ($this->toolDescriptionsAvailable) extends OpenApiLoader {
+                    /** @var bool */
+                    private $available;
+
+                    public function __construct(bool $available)
+                    {
+                        $this->available = $available;
+                    }
+
+                    public function isAvailable(): bool
+                    {
+                        return $this->available;
+                    }
+
+                    public function countOperations(): int
+                    {
+                        return $this->available ? 490 : 0;
+                    }
+                });
+            }
+        };
         return new CommandTester($command);
     }
 
@@ -98,7 +135,7 @@ class McpDoctorCommandTest extends KernelTestCase
         // The discovery check skips without a URL to judge: nothing in a CLI
         // invocation says where the application is mounted, and the command
         // takes a bare host by default.
-        $this->assertStringContainsString('3 passed, 0 failed, 1 skipped', $output);
+        $this->assertStringContainsString('4 passed, 0 failed, 1 skipped', $output);
     }
 
     public function testModuleDisabledFails(): void
@@ -209,7 +246,7 @@ class McpDoctorCommandTest extends KernelTestCase
         $command = $this->buildCommand();
         $command->execute(['--host' => 'https://hr.example.com']);
 
-        $this->assertStringContainsString('4 passed, 0 failed, 0 skipped', $command->getDisplay());
+        $this->assertStringContainsString('5 passed, 0 failed, 0 skipped', $command->getDisplay());
         $this->assertSame(0, $command->getStatusCode());
     }
 
@@ -223,6 +260,20 @@ class McpDoctorCommandTest extends KernelTestCase
         $command = $this->buildCommand();
         $command->execute(['--host' => 'https://hr.example.com/api/mcp']);
 
-        $this->assertStringContainsString('4 passed, 0 failed, 0 skipped', $command->getDisplay());
+        $this->assertStringContainsString('5 passed, 0 failed, 0 skipped', $command->getDisplay());
+    }
+
+    /**
+     * A release without its tool descriptions is not ready, so the doctor must
+     * say so and exit non-zero (M-12 / R-14).
+     */
+    public function testMissingToolDescriptionsFailTheDoctor(): void
+    {
+        $command = $this->buildCommand(['tool_descriptions' => false]);
+        $command->execute(['--host' => 'localhost']);
+
+        $this->assertStringContainsString('[FAIL]', $command->getDisplay());
+        $this->assertStringContainsString('generate-open-api-doc', $command->getDisplay());
+        $this->assertSame(1, $command->getStatusCode());
     }
 }

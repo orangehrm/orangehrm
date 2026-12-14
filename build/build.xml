@@ -55,7 +55,16 @@
     </exec>
   </target>
 
-  <target name="build" depends="prepare,clean">
+  <!-- Tool descriptions for the MCP server (M-12 / R-14). Without this document
+       mcp:doctor fails, so it must run before the package is copied. -->
+  <target name="openapi">
+    <exec executable="php" dir="${basedir}" failonerror="true">
+      <arg value="devTools/core/console.php"/>
+      <arg value="generate-open-api-doc"/>
+    </exec>
+  </target>
+
+  <target name="build" depends="prepare,clean,openapi">
     <echo>Copying files...</echo>
     <copy todir="${package.dir}" includeemptydirs="true">
       <fileset dir="${project.dir}">

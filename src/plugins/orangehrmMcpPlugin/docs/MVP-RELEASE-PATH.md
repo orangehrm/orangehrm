@@ -74,7 +74,7 @@ payload → error result.
 
 ### M-02 — Stop `clientInfo.name` overwriting the resolved client id (closes the rest of R-19) — plugin, S
 
-**Status: done in code 2026-12-14, test outstanding.** The `clientInfo` block is removed from `McpController::handle`. The `McpControllerTest` case has not been written.
+**Status: done 2026-12-14, with a test.** The `clientInfo` block is removed from `McpController::handle`. `McpControllerTest::testClientNameInInitializeDoesNotReplaceTheResolvedClient` fails when the block is put back, and passes without it.
 
 **Why.** `McpController::handle` sets the token's client id, then the
 `initialize` payload's self-reported name replaces it. The audit column is
@@ -220,8 +220,8 @@ release date arrives.
 | M-08 (done 2026-12-14) | R-24 | In `McpController::handle` `catch (Throwable)` and in `ToolsCallHandler`, log `get_class`, message and the first 2 KB of the trace at `error` with the correlation id. Never the token; the tripwire test already guards that. | S |
 | M-09 (done 2026-12-14, with a table) | R-23 | In `McpConfigAPI::update`, after saving, one `McpOperatorLogger` line: actor user id, which keys changed, how many grid rows `saveFlags()` changed. No audit row, no diff table. | S |
 | M-10 | R-30 | Wrap `McpConfigAPI::update` in `beginTransaction / commitTransaction / rollBackTransaction`. | S |
-| M-11 | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
-| M-12 | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
+| M-11 (done 2026-12-14) | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
+| M-12 (done 2026-12-14) | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
 | M-13 | R-16 | `InitializeHandler`: drop the tool name from `instructions`, or build the sentence only if `rest_get_pim_myself` passes the gate. | S |
 | M-14 | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
 
@@ -237,6 +237,11 @@ row commit in one transaction, which also completes M-10. The application log li
 `McpConfigChangeTest`, `ConfigChangeWriterTest`, `McpOperatorLoggerConfigChangeTest`,
 `MigrationSchemaTest`. Not covered: a database test that `update()` writes the row and rolls back
 on failure, and a fresh-install run of the migration.
+
+**M-11 and M-12 status, 2026-12-14: done.**
+- **M-11:** the disabled-module hint now gives the repair statement, `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp';`, for whoever runs the database. The two-switch design is unchanged.
+- **M-12:** `build/build.xml` runs `generate-open-api-doc` before the package is copied (new `openapi` target, which `build` depends on). `mcp:doctor` has a new `tool_descriptions` check that FAILs when `build/orangehrm-v2.json` is missing or empty, and the doctor exits non-zero. The Phing target has not been run, since Phing is not set up in the dev container.
+- The doctor now runs five checks, not four. The release checklist expected seven, which was wrong.
 
 **M-08 status, 2026-12-14: done.** `McpConfigAPI::update()` snapshots the enabled
 switch, verb switches and allowed roles before the save, and compares after it.
@@ -288,7 +293,7 @@ consent finding were invisible to tests that encoded the same assumptions.
 1. Fresh install to 5.10 **and** upgrade a 5.9 database: `ohrm_mcp_*` tables
    present, 153 permission rows, `mcp.config.enabled = 0`, all three write
    switches `0`, `CandidateAPI.can_read = 0`.
-2. `php bin/console mcp:doctor`: 7 PASS with the OpenAPI document present
+2. `php bin/console mcp:doctor`: all five checks PASS (enabled, client, discovery, TLS, tool descriptions). Without the OpenAPI document the tool descriptions check FAILs
    (M-12), and confirm it FAILs when the only client is the mobile app.
 3. Claude Code end to end from a clean machine: 401 → discovery → login →
    consent → `initialize` → `tools/list` → `rest_get_pim_myself`. Then with the
