@@ -124,7 +124,43 @@ change is written to the application log at warning level.
 ## 5. Connect an assistant
 
 The MCP endpoint is `https://your-host/<subpath>/web/index.php/api/mcp`, with the
-subpath empty if OrangeHRM is at the root. For Claude Code:
+subpath empty if OrangeHRM is at the root.
+
+### Connect from claude.ai (web)
+
+1. **Check the instance first.** `mcp:doctor` must pass, and the server must be reachable
+   on the public internet. claude.ai connects from Anthropic's servers, so an instance
+   that only an internal network can reach cannot be connected this way.
+2. **Open the connector settings.**
+   - Individual plans (Pro, Max, Free): go to **Customize, then Connectors**.
+   - Team and Enterprise: an Owner adds the connector under **Organization settings, then
+     Connectors**. Members then connect with their own accounts. Members who are not
+     Owners cannot add a custom connector.
+3. **Add a custom connector.** Click **Add custom connector**. Enter the name `OrangeHRM`
+   and the endpoint URL exactly as above.
+4. **Leave authentication on OAuth.** Do not add a header or an API key. The OAuth client
+   must already be registered, with the claude.ai redirect URI from the table above.
+5. **Wait for detection.** If claude.ai reads the discovery documents, the connector is
+   marked **Detected**. If it is not, see the troubleshooting list below.
+6. **Connect.** Click **Connect**, sign in to OrangeHRM as yourself, and approve the
+   consent screen. The connector then shows as connected.
+
+You cannot change the authentication settings of a connector after you add it. To change
+them, remove the connector and add it again.
+
+**Troubleshooting**
+
+- **Not detected:** the discovery documents do not answer at the host root. Run
+  `mcp:doctor` and fix the discovery check (section 2).
+- **The consent screen says `invalid_scope`:** the assistant did not ask for `mcp:read`,
+  and the client is flagged as an AI assistant. This path has not been tested end to end,
+  so confirm with Anthropic that claude.ai requests `mcp:read` before you rely on it.
+  Until then, the connection may fail here.
+- **Redirect mismatch:** the OAuth client's redirect URI must be exactly
+  `https://claude.ai/api/mcp/auth_callback`.
+- **Cannot add a connector:** on Team and Enterprise plans, only an Owner can add it.
+
+### Connect from Claude Code
 
 ```bash
 claude mcp add --transport http orangehrm https://your-host/<subpath>/web/index.php/api/mcp
