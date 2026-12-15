@@ -350,6 +350,11 @@ class MenuServiceTest extends KernelTestCase
                         'name' => 'Workspace Notification Configuration',
                         'url' => '/admin/workspaceNotificationConfiguration',
                     ],
+                    [
+                        'id' => 114,
+                        'name' => 'MCP Configuration',
+                        'url' => '/admin/mcpConfig',
+                    ],
                 ],
             ],
         ], $topMenuItems);
