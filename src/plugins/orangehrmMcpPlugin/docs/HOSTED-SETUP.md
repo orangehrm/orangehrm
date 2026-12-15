@@ -82,13 +82,16 @@ them before you register a client. Checked 2026-12-15.
 
 | Product | Redirect URI | Status | Source |
 |---|---|---|---|
-| Claude (Claude Code, Claude Desktop, claude.ai) | `https://claude.ai/api/mcp/auth_callback` | Published by Anthropic | [Anthropic connector docs](https://www.claude.com/docs/connectors/building/authentication) |
+| claude.ai and Claude Desktop (a connector added in Claude's settings) | `https://claude.ai/api/mcp/auth_callback` | Published by Anthropic. Not yet measured against this server. | [Anthropic connector docs](https://www.claude.com/docs/connectors/building/authentication) |
+| Claude Code (`claude mcp add`) | `http://localhost:<port>/callback`, with a port you choose and pass as `--callback-port <port>` | Measured with Claude Code 2.1.347 on 2026-12-15. It does **not** use the claude.ai value: with that registered, sign-in fails with `invalid_client`. | This project's test |
 | ChatGPT, if your server advertises issuer identification (`authorization_response_iss_parameter_supported: true`) | `https://chatgpt.com/connector_platform_oauth_redirect` | Published by OpenAI | [OpenAI auth docs](https://developers.openai.com/plugins/build/auth) |
 | ChatGPT, otherwise | `https://chatgpt.com/connector/oauth/{callback_id}`, where the callback ID is shown on the app's management page | Published by OpenAI | [OpenAI auth docs](https://developers.openai.com/plugins/build/auth) |
 | Gemini CLI | Not confirmed. A third-party package copy suggests `http://localhost:7777/oauth/callback`, which is not verified. Check the Gemini CLI documentation before registering a value. | Not confirmed | [third-party docs copy](https://cdn.jsdelivr.net/npm/@office-ai/aioncli-core@0.30.6/dist/docs/tools/mcp-server.md) |
 | Grok (Grok Bot) | Not confirmed. A user on the Cursor forum reports `https://www.cursor.com/agents/mcp/oauth/callback`. | Unofficial | [Cursor forum thread](https://forum.cursor.com/t/grok-bot-custom-mcp-oauth-fails-before-sign-in-redirect-uri-not-allowed/171877) |
 
-Register the exact value. OrangeHRM matches HTTPS redirect URIs character for character.
+Register the exact value. OrangeHRM matches HTTPS redirect URIs character for character,
+and `http://localhost:<port>/callback` too, including the port. A client holds one
+redirect URI, so claude.ai and Claude Code each need their own client.
 For ChatGPT's per-connector URI, create the app first, then copy its callback ID.
 
 Turning on **AI assistant** is the important switch. The client's consent then refuses
