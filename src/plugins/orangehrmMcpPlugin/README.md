@@ -118,7 +118,7 @@ without the architect.
 6. **Generic OpenAPI-driven router** exposes every `/api/v2` endpoint as a tool with deterministic names; a YAML overlay fixes descriptions; PHP classes exist only for orchestration tools (identity primitive, propose/confirm pairs, multi-call compositions, `mcp_discover_tools`).
 7. **Safety controls are part of v1:** read-only mode (default on) blocks every write tool; propose/confirm for destructive and bulk writes; per-session and per-user rate limits; synchronous audit write on every call (call fails if the audit row cannot be written); parameters stored as SHA-256 digest plus redacted summary, never raw.
 8. **Three MCP primitives in v1:** tools, resources (`orangehrm://` URIs for master data and per-user data), prompts (HR workflow templates). `resources/subscribe` deferred.
-9. **Discovery must work out of the box** (from POC): RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, `WWW-Authenticate` with `resource_metadata` on 401. Issuer at the host origin, endpoints at the app origin, `X-Forwarded-Proto` / `X-Forwarded-Host` honored, so subpath installs behind a reverse proxy work.
+9. **Discovery must work out of the box** (from POC): RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, `WWW-Authenticate` with `resource_metadata` on 401. Issuer and endpoints at the app origin, `X-Forwarded-Proto` / `X-Forwarded-Host` honored, so subpath installs behind a reverse proxy work. _(Changed 2026-12-15: the POC put the issuer at the host origin, which made every subpath install depend on a host-root web-server rule. With the issuer at the app origin a client finds the metadata at `<app>/.well-known/openid-configuration`, inside the application. See §4.14.)_
 10. **Documentation is a deliverable.** Setup guide, "before you enable this" advisory, two client recipes, `mcp:doctor`.
 
 ## 4. Corrections and additions to the plan (found 2026-09-13)
@@ -271,6 +271,21 @@ Three things stand between a working plugin and a self-hoster being able to
 connect. None is a code defect; all three must be solved before a help article
 can promise the feature works.
 
+> **Blocker 1 was removed in code on 2026-12-15.** It followed from advertising the
+> bare host as the issuer, not from the protocol. For an issuer with a path, the MCP
+> authorization specification (2025-06-18 onwards) has clients try two host-root URLs
+> and then `<issuer>/.well-known/openid-configuration`, which is inside the
+> application. `OAuthMetadataController` now advertises the app origin as the issuer
+> and serves that document. Measured with Claude Code 2.1.347 against a subpath
+> install with nothing on the host root: it requested the three URLs in that order
+> and sign-in completed. claude.ai is not yet measured. The text below is kept as the
+> record of the original finding; host-root rules now matter only for clients older
+> than that specification (`docs/WEB-SERVER-AND-CLIENT-SETUP.md`, section 8).
+>
+> A second, separate cause of the same symptom was found the same day: the root
+> `.htaccess` answered 404 for any path containing `/.`, which included
+> `/.well-known/` under the app path on Apache. It now exempts `/.well-known/`.
+
 **1. `.well-known` must be served from the host root.**
 MCP clients strip the path when building the RFC 9728 / RFC 8414 URLs. Measured
 on this subpath install:
@@ -387,6 +402,11 @@ the *host root*, and MCP clients strip the path when building that URL — which
 exactly why the POC put the issuer at the host origin (locked decision 9). That
 is correct behaviour. It only fails here because something else already owns
 `https://php74`'s well-known namespace.
+
+_(Superseded 2026-12-15: the issuer is now the app origin, and a client reaches
+the metadata inside the application. A stale document on the host root can still
+capture a client only if it sits at one of the two path-inserted URLs listed in
+§4.14's note, which the stale file here does not.)_
 
 The offending file is `/home/administrator/Documents/OHRM/.well-known/oauth-authorization-server`,
 which is outside this project: `/var/www` is bind-mounted from the parent

@@ -21,6 +21,7 @@ namespace OrangeHRM\Tests\Mcp\Controller;
 
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Mcp\Controller\OAuthMetadataController;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\Tests\Util\KernelTestCase;
 
 /**
@@ -87,5 +88,99 @@ class OAuthMetadataControllerTest extends KernelTestCase
         $document = json_decode($response->getContent(), true);
         $this->assertSame('https://elsewhere.example', $document['issuer']);
         $this->assertStringStartsWith('https://elsewhere.example', $document['token_endpoint']);
+    }
+
+    /**
+     * A request as it arrives at an instance mounted on a path, which is the
+     * common hosted shape: https://hr.example.com/hr/web/index.php/...
+     */
+    private function subpathRequest(string $path): Request
+    {
+        return Request::create('/hr/web/index.php' . $path, 'GET', [], [], [], [
+            'HTTP_HOST' => 'hr.example.com',
+            'HTTPS' => 'on',
+            'SERVER_PORT' => 443,
+            'SCRIPT_NAME' => '/hr/web/index.php',
+            'SCRIPT_FILENAME' => '/var/www/hr/web/index.php',
+        ]);
+    }
+
+    /**
+     * The issuer carries the application path. That is what gives a client a
+     * discovery URL inside the application; an issuer at the bare host is only
+     * ever looked up on the host root, which a subpath install cannot answer
+     * without a web-server rule.
+     */
+    public function testTheAuthorizationServerIsTheApplicationNotTheBareHost(): void
+    {
+        $controller = new OAuthMetadataController();
+        $app = 'https://hr.example.com/hr/web/index.php';
+
+        $resource = json_decode(
+            $controller->protectedResource($this->subpathRequest('/.well-known/oauth-protected-resource'))->getContent(),
+            true
+        );
+        $metadata = json_decode(
+            $controller->openIdConfiguration($this->subpathRequest('/.well-known/openid-configuration'))->getContent(),
+            true
+        );
+
+        $this->assertSame([$app], $resource['authorization_servers']);
+        $this->assertSame($app . '/api/mcp', $resource['resource']);
+        // The client compares these two, so they must be the same string.
+        $this->assertSame($resource['authorization_servers'][0], $metadata['issuer']);
+        $this->assertSame($app . '/oauth2/authorize', $metadata['authorization_endpoint']);
+        $this->assertSame($app . '/oauth2/token', $metadata['token_endpoint']);
+    }
+
+    /**
+     * Clients validate what they find at the OpenID location as an OpenID
+     * document, and refuse one without these fields or without S256.
+     */
+    public function testTheOpenIdDocumentCarriesTheFieldsAClientRequires(): void
+    {
+        $controller = new OAuthMetadataController();
+        $document = json_decode(
+            $controller->openIdConfiguration($this->subpathRequest('/.well-known/openid-configuration'))->getContent(),
+            true
+        );
+
+        $this->assertSame('https://hr.example.com/hr/web/index.php/.well-known/jwks', $document['jwks_uri']);
+        $this->assertSame(['public'], $document['subject_types_supported']);
+        $this->assertSame(['RS256'], $document['id_token_signing_alg_values_supported']);
+        $this->assertSame(['code'], $document['response_types_supported']);
+        $this->assertContains('S256', $document['code_challenge_methods_supported']);
+        $this->assertSame(
+            json_decode($controller->authorizationServer($this->subpathRequest('/x'))->getContent(), true),
+            array_diff_key($document, array_flip([
+                'jwks_uri',
+                'subject_types_supported',
+                'id_token_signing_alg_values_supported',
+            ]))
+        );
+    }
+
+    /**
+     * No ID tokens are signed, so the key set is empty -- but it has to be a
+     * key set, because the OpenID document names it.
+     */
+    public function testTheKeySetIsEmpty(): void
+    {
+        $this->assertSame('{"keys":[]}', (new OAuthMetadataController())->jwks()->getContent());
+    }
+
+    /**
+     * The published scopes are the ones the consent screen will actually grant.
+     * A duplicated array key used to publish an empty list here.
+     */
+    public function testTheMetadataPublishesTheKnownScopes(): void
+    {
+        $document = json_decode(
+            (new OAuthMetadataController())->authorizationServer($this->request())->getContent(),
+            true
+        );
+
+        $this->assertSame(ScopePolicy::known(), $document['scopes_supported']);
+        $this->assertNotEmpty($document['scopes_supported']);
     }
 }

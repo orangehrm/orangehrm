@@ -46,7 +46,8 @@ class McpDoctorCommand extends Command
             'host',
             null,
             InputOption::VALUE_REQUIRED,
-            'Deployment host or URL to evaluate for the TLS check (default: localhost).',
+            'The MCP server URL, as given to the AI client, for example '
+            . 'https://hr.example.com/web/index.php/api/mcp (default: localhost).',
             'localhost'
         );
     }
@@ -88,25 +89,6 @@ class McpDoctorCommand extends Command
 
         $io->newLine();
         $io->writeln(sprintf('%d passed, %d failed, %d skipped', $passed, $failed, $skipped));
-
-        // The fix for a failed discovery check is a web-server rule, which only
-        // the operator can apply. Print it for this install's path, never apply it.
-        foreach ($results as $r) {
-            if ($r['key'] !== 'discovery' || $r['status'] !== McpHealthCheck::STATUS_FAIL) {
-                continue;
-            }
-            $subpath = McpHealthCheck::appSubpath($host);
-            if ($subpath === null) {
-                break;
-            }
-            $io->writeln('Add these rules to the OrangeHRM server block in the web server config, then reload it:');
-            $io->newLine();
-            foreach (explode("\n", McpHealthCheck::nginxRules($subpath)) as $line) {
-                $io->writeln('    ' . $line);
-            }
-            $io->newLine();
-            break;
-        }
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }

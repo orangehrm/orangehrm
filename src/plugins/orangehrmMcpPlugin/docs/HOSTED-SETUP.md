@@ -48,11 +48,13 @@ Most hosted installs sit behind a proxy. Three things must be true:
 
 1. **Forward the protocol.** The proxy must send `X-Forwarded-Proto: https` and the
    public `Host`. The discovery documents are built from these headers.
-2. **Serve the discovery documents at the host root.** An MCP client looks for
-   `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/api/mcp`
-   and `/.well-known/oauth-authorization-server` on the host itself. If OrangeHRM lives
-   under a subpath (for example `/hr/`), the proxy must rewrite those three paths to the
-   application. `mcp:doctor` checks this with its discovery test.
+2. **Pass the discovery paths through to OrangeHRM.** An MCP client reads
+   `/.well-known/oauth-protected-resource` and `/.well-known/openid-configuration` under
+   the install path (for example `/hr/web/index.php/.well-known/…`). The proxy must not
+   block paths that begin with a dot. Nothing is needed on the host root, even on a
+   subpath install, for a client that follows the current MCP specification;
+   [`WEB-SERVER-AND-CLIENT-SETUP.md`](WEB-SERVER-AND-CLIENT-SETUP.md) explains why, and
+   has host-root rules for older clients. `mcp:doctor` checks this with its discovery test.
 3. **Limit request rates.** The application has no rate limit of its own. Set one at the
    proxy for the MCP path, for example 60 requests per minute per client address, and
    tune it to your usage.

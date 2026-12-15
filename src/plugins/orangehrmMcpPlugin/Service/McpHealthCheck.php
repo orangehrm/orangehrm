@@ -63,14 +63,8 @@ class McpHealthCheck
     /** @var callable(string): ?array */
     private $fetch;
 
-    /**
-     * The two documents an assistant reads from the host root, and the key each
-     * must contain to count as a discovery document.
-     */
-    private const DISCOVERY_DOCUMENTS = [
-        '/.well-known/oauth-protected-resource' => 'resource',
-        '/.well-known/oauth-authorization-server' => 'authorization_endpoint',
-    ];
+    private const DISCOVERY_HINT = 'The web server must pass everything after index.php to OrangeHRM, '
+        . 'including paths that begin with a dot (.well-known). See WEB-SERVER-AND-CLIENT-SETUP.md.';
 
     /**
      * @param callable(string): ?array|null $fetch Returns ['status' => int, 'body' => string],
@@ -94,17 +88,16 @@ class McpHealthCheck
      * @return array<int,array{name:string,status:string,message:string}>
      */
     /**
-     * @param string $host how this instance is reached, as an origin or a URL
-     * @param string|null $basePath whatever sits between the host and the
-     *                              application, which only a real request
-     *                              knows; null skips the discovery check
+     * @param string $host how this instance is reached: the MCP server URL an
+     *                     administrator gives to the AI client. A bare host
+     *                     name skips the discovery check.
      */
     public function all(string $host): array
     {
         return [
             $this->checkEnabled(),
             $this->checkAssistantClientRegistered(),
-            $this->checkDiscoveryAtHostRoot($host),
+            $this->checkDiscovery($host),
             $this->checkTls($host),
             $this->checkToolDescriptions($this->openApi),
         ];
@@ -197,12 +190,16 @@ class McpHealthCheck
     }
 
     /**
-     * Requests the two discovery documents from the host root, the way an
-     * assistant does, and requires each to answer with JSON that has its key.
-     * Passing a subpath install is not a failure by itself: what matters is
-     * whether the web server serves the documents at the root.
+     * Walks the path an assistant takes from the MCP server URL to the sign-in
+     * details, and fails where the assistant would.
+     *
+     * The 401 from the MCP endpoint points at the protected-resource document
+     * beside it. That document names the authorization server, and the
+     * assistant then tries a fixed list of places for that server's metadata
+     * (authorizationServerMetadataUrls()). One answering is enough, which is
+     * how a subpath install works with no rule on the host root.
      */
-    public function checkDiscoveryAtHostRoot(string $host): array
+    public function checkDiscovery(string $host): array
     {
         $label = 'Assistants can find this server';
 
@@ -215,75 +212,80 @@ class McpHealthCheck
             );
         }
 
-        $origin = self::originOf($host);
-        $problems = [];
-        foreach (self::DISCOVERY_DOCUMENTS as $path => $requiredKey) {
-            $url = $origin . $path;
-            $problem = self::discoveryProblem($url, ($this->fetch)($url), $requiredKey);
-            if ($problem !== null) {
-                $problems[] = $problem;
-            }
+        $resourceUrl = self::appBaseOf($host) . '/.well-known/oauth-protected-resource';
+        $response = ($this->fetch)($resourceUrl);
+        $problem = self::discoveryProblem($resourceUrl, $response, 'authorization_servers');
+        if ($problem !== null) {
+            return $this->result('discovery', $label, self::STATUS_FAIL, $problem . ' ' . self::DISCOVERY_HINT);
         }
 
-        if ($problems) {
+        $servers = json_decode($response['body'], true)['authorization_servers'];
+        $issuer = is_array($servers) && is_string($servers[0] ?? null) ? $servers[0] : '';
+        // OrangeHRM is its own authorization server. Anything else is a
+        // misconfiguration, and not a URL this check should go and fetch.
+        if ($issuer === '' || self::originOf($issuer) !== self::originOf($host)) {
             return $this->result(
                 'discovery',
                 $label,
                 self::STATUS_FAIL,
-                implode(' ', $problems) . ' The web server must pass /.well-known/oauth-* to OrangeHRM. '
-                . 'See the operator setup in HOSTED-SETUP.md.'
+                "$resourceUrl does not name this server as the place to sign in."
             );
+        }
+
+        $tried = self::authorizationServerMetadataUrls($issuer);
+        foreach ($tried as $url) {
+            if (self::discoveryProblem($url, ($this->fetch)($url), 'authorization_endpoint') === null) {
+                return $this->result('discovery', $label, self::STATUS_PASS, 'The sign-in details answer at ' . $url);
+            }
         }
 
         return $this->result(
             'discovery',
             $label,
-            self::STATUS_PASS,
-            'Both discovery documents answer at the host root.'
+            self::STATUS_FAIL,
+            'The sign-in details did not answer at any place an assistant looks: '
+            . implode(', ', $tried) . '. ' . self::DISCOVERY_HINT
         );
     }
 
     /**
-     * The path OrangeHRM is installed under, from the MCP URL the operator passes
-     * in: '' for a root install, '/hr' for https://host/hr/web/index.php/api/mcp.
-     * Null when the URL is not usable, or the path holds characters that must not
-     * be pasted into a web-server config.
+     * Where the application answers, from the MCP server URL:
+     * https://host/hr/web/index.php for https://host/hr/web/index.php/api/mcp.
      */
-    public static function appSubpath(string $host): ?string
+    public static function appBaseOf(string $url): string
     {
-        if (strpos($host, '://') === false) {
-            return null;
-        }
-        $path = parse_url($host, PHP_URL_PATH);
-        $path = is_string($path) ? $path : '';
+        $path = parse_url($url, PHP_URL_PATH);
+        $path = is_string($path) ? (string) preg_replace('#/api/mcp/?$#', '', $path) : '';
 
-        $index = strpos($path, '/web/index.php');
-        $subpath = $index !== false
-            ? substr($path, 0, $index)
-            : preg_replace('#/api/mcp/?$#', '', $path);
-        $subpath = rtrim((string) $subpath, '/');
-
-        return preg_match('#^[A-Za-z0-9._/-]*$#', $subpath) === 1 ? $subpath : null;
+        return self::originOf($url) . rtrim($path, '/');
     }
 
     /**
-     * The nginx rules that hand the two discovery documents to OrangeHRM. They
-     * belong in the site's server block. A paste-ready snippet, not applied anywhere.
+     * The places a client looks for an authorization server's metadata, in the
+     * order the MCP authorization specification (2025-06-18 onwards) requires.
+     * An issuer with a path gets a third place, under that path, which is the
+     * only one inside an application that is not mounted at the host root.
+     *
+     * @return string[]
      */
-    public static function nginxRules(string $subpath): string
+    public static function authorizationServerMetadataUrls(string $issuer): array
     {
-        $target = $subpath . '/web/index.php';
-        return implode("\n", [
-            'location = /.well-known/oauth-authorization-server {',
-            "    rewrite ^ {$target}/.well-known/oauth-authorization-server last;",
-            '}',
-            'location = /.well-known/oauth-protected-resource {',
-            "    rewrite ^ {$target}/.well-known/oauth-protected-resource last;",
-            '}',
-            'location /.well-known/oauth-protected-resource/ {',
-            "    rewrite ^ {$target}/.well-known/oauth-protected-resource last;",
-            '}',
-        ]);
+        $origin = self::originOf($issuer);
+        $path = parse_url($issuer, PHP_URL_PATH);
+        $path = is_string($path) ? rtrim($path, '/') : '';
+
+        if ($path === '') {
+            return [
+                $origin . '/.well-known/oauth-authorization-server',
+                $origin . '/.well-known/openid-configuration',
+            ];
+        }
+
+        return [
+            $origin . '/.well-known/oauth-authorization-server' . $path,
+            $origin . '/.well-known/openid-configuration' . $path,
+            $origin . $path . '/.well-known/openid-configuration',
+        ];
     }
 
     /**

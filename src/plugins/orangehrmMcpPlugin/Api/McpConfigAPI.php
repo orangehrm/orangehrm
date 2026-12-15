@@ -297,16 +297,14 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
      */
     private function getHealthChecks(): array
     {
-        // The origin the administrator is actually using, rather than the
-        // command's guess: the TLS check is about how this instance is
-        // reached, and the request knows that exactly.
+        // The MCP server URL as the administrator's own request reaches it,
+        // rather than the command's guess: the TLS and discovery checks are
+        // about how this instance is reached, and the request knows that
+        // exactly, including whatever sits between the host and the application.
         $httpRequest = $this->getRequest()->getHttpRequest();
-        $host = OAuthMetadataController::getHostOrigin($httpRequest);
+        $mcpUrl = OAuthMetadataController::getAppOrigin($httpRequest) . OAuthMetadataController::MCP_RESOURCE_PATH;
 
-        // The screen is the one place that can answer the discovery question
-        // for certain: this request arrived the way a client's would, so
-        // whatever sits between the host and the application is right here.
-        $results = (new McpHealthCheck())->all($host);
+        $results = (new McpHealthCheck())->all($mcpUrl);
 
         return ['ready' => McpHealthCheck::isReady($results), 'results' => $results];
     }

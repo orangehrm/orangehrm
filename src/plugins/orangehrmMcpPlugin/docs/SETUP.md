@@ -257,38 +257,42 @@ curl -sk -i -X POST https://<host>/<subpath>/web/index.php/api/mcp \
 the proxy and forward `X-Forwarded-Proto: https`.
 
 **The client authenticates against the wrong server, or the flow dies after the
-consent screen.** Check what actually owns the host root. A client follows three
-hops, and the third goes to the *host root*, not your app path:
+consent screen.** Follow the three hops a client follows:
 
 ```bash
 # 1. the pointer your server hands out
 curl -sk -i -X POST https://<host>/<subpath>/web/index.php/api/mcp \
   -H 'Content-Type: application/json' -d '{}' | grep -i www-authenticate
 
-# 2. that document names the authorization server
+# 2. that document names the authorization server: the app path, not the bare host
 curl -sk https://<host>/<subpath>/web/index.php/.well-known/oauth-protected-resource
 
-# 3. the client fetches THIS, at the host root
-curl -sk https://<host>/.well-known/oauth-authorization-server
+# 3. the client tries two host-root URLs first, then THIS, inside the application
+curl -sk https://<host>/<subpath>/web/index.php/.well-known/openid-configuration
 ```
 
-If step 3 returns another application's document, or a 404, discovery cannot
-complete no matter how healthy the MCP endpoint is. RFC 8414 puts
-authorization-server metadata at the host root and clients strip the path when
-building that URL, so **one hostname serves one OrangeHRM instance's MCP
-endpoint**. Two instances cannot share a hostname. On a subpath install, route
-host-root `/.well-known/oauth-*` to the application.
+The two host-root URLs the client tries before step 3 are
+`https://<host>/.well-known/oauth-authorization-server/<subpath>/web/index.php` and
+`https://<host>/.well-known/openid-configuration/<subpath>/web/index.php`. A 404
+from them is expected on a subpath install. If something else on the host answers
+either with a document of its own, the client uses that one and is sent to the
+wrong server: remove it, or give this instance its own hostname.
+
+Since 2026-12-15 the issuer is the app path, so a subpath install needs no
+host-root rewrite for a client that follows the MCP specification from 2025-06-18
+onwards. An older client asks the host root for
+`/.well-known/oauth-authorization-server` only; the rules for that case are in
+[`WEB-SERVER-AND-CLIENT-SETUP.md`](WEB-SERVER-AND-CLIENT-SETUP.md).
 
 **Discovery 404.** Both documents must resolve:
 
 ```bash
 curl -sk https://<host>/<subpath>/web/index.php/.well-known/oauth-protected-resource
-curl -sk https://<host>/<subpath>/web/index.php/.well-known/oauth-authorization-server
+curl -sk https://<host>/<subpath>/web/index.php/.well-known/openid-configuration
 ```
 
-Clients strip the path when building the well-known URL, so on a subpath install
-the host root must also serve these. Add a proxy rewrite from `/.well-known/*` to
-the app path.
+A web-server 404 here (not OrangeHRM's) means a rule answered before PHP did,
+usually one that blocks paths beginning with a dot.
 
 **Error -32000, module disabled.** Enable `mcp` under Admin, Configuration,
 Modules.
@@ -329,8 +333,8 @@ claude mcp add --transport http --scope user \
 the OAuth server matches the `localhost` spelling exactly including the port, a
 random one can never be pre-registered.
 
-If the host root does not serve this instance's authorization-server metadata
-(see the three-hop check above), point the client straight at the app-path
+Claude Code finds the authorization-server metadata by itself (see the three-hop
+check above). If a client version does not, point it straight at the app-path
 document by adding to the server's entry in `~/.claude.json`:
 
 ```json

@@ -30,11 +30,22 @@ use OrangeHRM\OAuth\Scope\ScopePolicy;
  * metadata. Without these an MCP client cannot discover how to authenticate and
  * the connection fails before any JSON-RPC is exchanged.
  *
- * Host origin versus app origin matters: MCP clients strip the path when
- * building the well-known URL, so the issuer must sit at the host root, while
- * the OAuth endpoints themselves live under whatever subpath OrangeHRM is
- * mounted at. X-Forwarded-* is honoured so installs behind a reverse proxy
- * advertise the public URL rather than the internal one.
+ * The issuer is the app origin: the host plus whatever path OrangeHRM is
+ * mounted at (`https://host/web/index.php`). An issuer with a path gives an MCP
+ * client three places to look for the authorization-server metadata, in this
+ * order (MCP authorization spec, 2025-06-18 onwards):
+ *
+ *   1. https://host/.well-known/oauth-authorization-server/web/index.php
+ *   2. https://host/.well-known/openid-configuration/web/index.php
+ *   3. https://host/web/index.php/.well-known/openid-configuration
+ *
+ * The first two are on the host root, which OrangeHRM cannot answer when it is
+ * mounted on a path. The third is inside the application, so openIdConfiguration()
+ * serves it and no web-server rule is needed. An issuer at the bare host (the
+ * earlier design) is only ever looked up on the host root.
+ *
+ * X-Forwarded-* is honoured so installs behind a reverse proxy advertise the
+ * public URL rather than the internal one.
  *
  * Not cached anywhere (`no-store`). The URLs are built from the caller's own
  * forwarded headers, so a response genuinely varies by requester. A shared
@@ -50,12 +61,14 @@ class OAuthMetadataController extends AbstractController implements PublicContro
     public const MCP_RESOURCE_PATH = '/api/mcp';
     public const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
     public const AUTHORIZATION_SERVER_PATH = '/.well-known/oauth-authorization-server';
+    public const OPENID_CONFIGURATION_PATH = '/.well-known/openid-configuration';
+    public const JWKS_PATH = '/.well-known/jwks';
 
     public function protectedResource(Request $request): Response
     {
         return $this->json([
             'resource' => self::getAppOrigin($request) . self::MCP_RESOURCE_PATH,
-            'authorization_servers' => [self::getHostOrigin($request)],
+            'authorization_servers' => [self::getAppOrigin($request)],
             'bearer_methods_supported' => ['header'],
             'scopes_supported' => ScopePolicy::known(),
             'resource_name' => 'OrangeHRM MCP',
@@ -64,12 +77,49 @@ class OAuthMetadataController extends AbstractController implements PublicContro
 
     public function authorizationServer(Request $request): Response
     {
+        return $this->json($this->authorizationServerMetadata($request));
+    }
+
+    /**
+     * The same metadata at the one discovery location a client can reach inside
+     * the application (see the class comment).
+     *
+     * That location is defined by OpenID Connect Discovery, and clients validate
+     * what they find there as an OpenID document, which has three required
+     * fields beyond RFC 8414. OrangeHRM is not an OpenID provider and issues no
+     * ID tokens, so they carry the values that say the least: an empty key set,
+     * the one subject type, and the algorithm the OpenID specification requires
+     * every provider to list.
+     */
+    public function openIdConfiguration(Request $request): Response
+    {
+        return $this->json($this->authorizationServerMetadata($request) + [
+            'jwks_uri' => self::getAppOrigin($request) . self::JWKS_PATH,
+            'subject_types_supported' => ['public'],
+            'id_token_signing_alg_values_supported' => ['RS256'],
+        ]);
+    }
+
+    /**
+     * An empty key set, so `jwks_uri` names something that answers. No ID
+     * tokens are signed, so there are no keys to publish.
+     */
+    public function jwks(): Response
+    {
+        return $this->json(['keys' => []]);
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    private function authorizationServerMetadata(Request $request): array
+    {
         $appOrigin = self::getAppOrigin($request);
 
-        return $this->json([
-            // Must equal the value advertised in the protected-resource document
-            // and the well-known URL the client actually looked up.
-            'issuer' => self::getHostOrigin($request),
+        return [
+            // Must equal the value advertised in the protected-resource document:
+            // a client derives the discovery URLs from it and compares the two.
+            'issuer' => $appOrigin,
             'authorization_endpoint' => $appOrigin . '/oauth2/authorize',
             'token_endpoint' => $appOrigin . '/oauth2/token',
             'response_types_supported' => ['code'],
@@ -78,8 +128,7 @@ class OAuthMetadataController extends AbstractController implements PublicContro
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['client_secret_basic', 'client_secret_post', 'none'],
             'code_challenge_methods_supported' => ['S256'],
-            'scopes_supported' => [],
-        ]);
+        ];
     }
 
     /**
