@@ -24,7 +24,6 @@ use OrangeHRM\Entity\OAuthClient;
 use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
 use OrangeHRM\Mcp\Traits\Service\ModuleServiceTrait;
-use OrangeHRM\OAuth\Service\OAuthService;
 use Throwable;
 
 /**
@@ -251,7 +250,7 @@ class McpHealthCheck
             $enabled = array_filter(
                 $this->getRepository(OAuthClient::class)->findBy(['enabled' => true]),
                 static function (OAuthClient $client): bool {
-                    return $client->getClientId() !== OAuthService::PUBLIC_MOBILE_CLIENT_ID;
+                    return McpConfigPolicy::isAssistantClient($client->getClientId(), $client);
                 }
             );
         } catch (Throwable $e) {

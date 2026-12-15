@@ -62,6 +62,8 @@ class McpDoctorCommandTest extends KernelTestCase
             static function (string $clientId): OAuthClient {
                 $client = new OAuthClient();
                 $client->setClientId($clientId);
+                $client->setEnabled(true);
+                $client->setMcpAssistant(true);
                 return $client;
             },
             $clientIds

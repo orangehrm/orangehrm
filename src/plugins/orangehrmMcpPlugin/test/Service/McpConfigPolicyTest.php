@@ -22,6 +22,7 @@ namespace OrangeHRM\Tests\Mcp\Service;
 use OrangeHRM\Core\Dao\ConfigDao;
 use OrangeHRM\Core\Service\ConfigService;
 use OrangeHRM\Framework\Services;
+use OrangeHRM\Entity\OAuthClient;
 use OrangeHRM\Mcp\Service\McpConfigPolicy;
 use OrangeHRM\Mcp\Tool\ApiVerb;
 use OrangeHRM\Tests\Util\KernelTestCase;
@@ -189,7 +190,31 @@ class McpConfigPolicyTest extends KernelTestCase
         $policy = $this->policyWith([]);
 
         $this->assertFalse($policy->isClientApproved('orangehrm_mobile_app'));
-        $this->assertTrue($policy->isClientApproved('claude-code-id'));
-        $this->assertTrue($policy->isClientApproved('any-other-registered-client'));
+        $this->assertFalse($policy->isClientApproved(null));
+    }
+
+    private function client(string $clientId, bool $enabled, bool $assistant): OAuthClient
+    {
+        $client = new OAuthClient();
+        $client->setClientId($clientId);
+        $client->setEnabled($enabled);
+        $client->setMcpAssistant($assistant);
+        return $client;
+    }
+
+    /**
+     * Only an enabled AI-assistant client may use the surface. A plain registered
+     * client that asks for mcp:read is not enough: it must be flagged (R-27).
+     */
+    public function testOnlyEnabledAssistantClientsMayConnect(): void
+    {
+        $this->assertTrue(McpConfigPolicy::isAssistantClient('claude-code-id', $this->client('claude-code-id', true, true)));
+        $this->assertFalse(McpConfigPolicy::isAssistantClient('other-app', $this->client('other-app', true, false)));
+        $this->assertFalse(McpConfigPolicy::isAssistantClient('claude-code-id', $this->client('claude-code-id', false, true)));
+        $this->assertFalse(McpConfigPolicy::isAssistantClient('unknown', null));
+        $this->assertFalse(McpConfigPolicy::isAssistantClient(
+            'orangehrm_mobile_app',
+            $this->client('orangehrm_mobile_app', true, true)
+        ));
     }
 }
