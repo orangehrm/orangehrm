@@ -124,7 +124,16 @@ change is written to the application log at warning level.
 ## 5. Connect an assistant
 
 The MCP endpoint is `https://your-host/<subpath>/web/index.php/api/mcp`, with the
-subpath empty if OrangeHRM is at the root.
+subpath empty if OrangeHRM is at the root. Examples:
+
+| OrangeHRM is at | MCP endpoint |
+|---|---|
+| `https://hr.example.com/` | `https://hr.example.com/web/index.php/api/mcp` |
+| `https://hr.example.com/hr/` | `https://hr.example.com/hr/web/index.php/api/mcp` |
+| `https://orangeos.orangehrmdev.com:8453/orangeos/` (local test instance) | `https://orangeos.orangehrmdev.com:8453/orangeos/web/index.php/api/mcp` |
+
+Use the value from your own address bar, up to and including `/index.php`, then add
+`/api/mcp`.
 
 ### Connect from claude.ai (web)
 
