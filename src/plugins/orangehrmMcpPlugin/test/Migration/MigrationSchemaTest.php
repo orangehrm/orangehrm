@@ -79,4 +79,20 @@ class MigrationSchemaTest extends TestCase
             'dropping the constraint must not cost the index'
         );
     }
+
+    /**
+     * The config change record outlives the account that made the change, for
+     * the same reason as the audit log: no foreign key to the actor (M-09).
+     */
+    public function testConfigChangeLogHasNoForeignKeyToUser(): void
+    {
+        $source = $this->migrationSource();
+
+        $this->assertStringContainsString('ohrm_mcp_config_change_log', $source);
+        $this->assertStringNotContainsString(
+            "addForeignKey('ohrm_mcp_config_change_log'",
+            $source,
+            'ohrm_mcp_config_change_log must carry no foreign key'
+        );
+    }
 }

@@ -177,6 +177,32 @@ class RestDispatcherTest extends KernelTestCase
         $dispatcher->dispatch($tool, []);
     }
 
+    /**
+     * The REST layer reads `limit=0` as "no limit". An assistant must not be
+     * able to ask for a whole table in one call (M-01 / R-03).
+     */
+    public function testLimitMustBeBetweenOneAndTheMaximum(): void
+    {
+        foreach ([0, -1, RestDispatcher::MAX_LIMIT + 1, 'abc'] as $limit) {
+            $dispatcher = $this->dispatcher($this->allow(true, true, true, true));
+            try {
+                $dispatcher->dispatch($this->tool('GET'), ['limit' => $limit]);
+                $this->fail(sprintf('limit %s should have been refused', var_export($limit, true)));
+            } catch (EnvelopeException $e) {
+                $this->assertSame('limit', $e->getErrorData()['parameter']);
+            }
+            $this->assertNull($dispatcher->dispatched);
+        }
+    }
+
+    public function testLimitWithinTheMaximumIsDispatched(): void
+    {
+        $dispatcher = $this->dispatcher($this->allow(true, true, true, true));
+        $dispatcher->dispatch($this->tool('GET'), ['limit' => RestDispatcher::MAX_LIMIT]);
+
+        $this->assertSame((string) RestDispatcher::MAX_LIMIT, (string) $dispatcher->dispatched->query->get('limit'));
+    }
+
     public function testMissingPathParameterIsAClientError(): void
     {
         $dispatcher = $this->dispatcher($this->allow(true, true, true, true));

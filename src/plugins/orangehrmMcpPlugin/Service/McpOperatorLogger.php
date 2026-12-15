@@ -26,6 +26,41 @@ class McpOperatorLogger
     use LoggerTrait;
 
     public const EVENT_TOOL_CALLED = 'mcp.tool_called';
+    public const EVENT_CONFIG_CHANGED = 'mcp.config_changed';
+
+    /**
+     * The context of a configuration-change line. Names of the settings and a
+     * count, never their values (M-09 / R-23).
+     *
+     * @param string[] $changedSettings
+     */
+    public static function configChangeContext(
+        int $actorUserId,
+        array $changedSettings,
+        int $gridRowsChanged
+    ): array {
+        return [
+            'event' => self::EVENT_CONFIG_CHANGED,
+            'actor_user_id' => $actorUserId,
+            'changed_settings' => array_values($changedSettings),
+            'grid_rows_changed' => $gridRowsChanged,
+        ];
+    }
+
+    /**
+     * One line per save that changed something, written by the admin screen.
+     *
+     * @param string[] $changedSettings
+     */
+    public function logConfigChange(int $actorUserId, array $changedSettings, int $gridRowsChanged): void
+    {
+        // Warning, not info: the application logger records only warnings and
+        // above outside debug mode, so an info line would never be written.
+        $this->getLogger()->warning(
+            self::EVENT_CONFIG_CHANGED,
+            self::configChangeContext($actorUserId, $changedSettings, $gridRowsChanged)
+        );
+    }
 
     public function logCall(
         string $sessionId,

@@ -35,7 +35,13 @@ OAuth plugin tests green; `php-cs-fixer --dry-run` clean; last commit `962c8453d
 
 Seven items. All but one are inside `orangehrmMcpPlugin`.
 
+**Status, 2026-12-14:** M-01, M-02, M-03, M-04 and M-05 are done. M-06 is moot
+(the approved-client list was removed). M-07 is done in code and tests and waits
+on architect sign-off. Each item below carries its own status line.
+
 ### M-01 — Clamp `limit`, cap tool result size (closes R-03) — plugin, S
+
+**Status: done 2026-12-14.** `RestDispatcher::MAX_LIMIT` = 100; `ToolsCallHandler::MAX_RESULT_BYTES` = 200 000, refused not truncated. Tests: `RestDispatcherTest`, `ToolsCallHandlerTest`.
 
 **Why.** `Endpoint.php:162` treats `limit=0` as unlimited. One tool call with
 `{"limit": 0}` dumps a table. This is the only open item that widens what a user
@@ -68,6 +74,8 @@ payload → error result.
 
 ### M-02 — Stop `clientInfo.name` overwriting the resolved client id (closes the rest of R-19) — plugin, S
 
+**Status: done 2026-12-14, with a test.** The `clientInfo` block is removed from `McpController::handle`. `McpControllerTest::testClientNameInInitializeDoesNotReplaceTheResolvedClient` fails when the block is put back, and passes without it.
+
 **Why.** `McpController::handle` sets the token's client id, then the
 `initialize` payload's self-reported name replaces it. The audit column is
 supposed to name the OAuth client, and this is the one row (initialize) where it
@@ -80,6 +88,8 @@ reported name is wanted later, it needs its own column; do not add one now.
 context client id is still the resolved one.
 
 ### M-03 — Audit every `tools/call` (closes R-18) — plugin, S
+
+**Status: done 2026-12-14.** Unknown-tool refusals (`unknown_tool`) and policy refusals (`denied_policy`) are audited through one `audit()` helper. Tests: `ToolsCallHandlerTest`.
 
 **Why.** Refused calls (policy gate, unknown tool) are exactly what an
 administrator reviewing an incident wants to see, and the docblock already
@@ -99,6 +109,8 @@ called with it; and that an `AuditWriter` throwing `AUDIT_WRITE_FAILED` override
 a successful dispatch (NFR-R3, never tested).
 
 ### M-04 — `WWW-Authenticate` on every 401 from `/api/mcp` (closes R-08) — plugin, S
+
+**Status: done 2026-12-14.** `Subscriber/McpUnauthorizedHeaderSubscriber` matches on the path, not the route, because the OAuth layer refuses before routing. The header string is shared through `McpController::wwwAuthenticateHeader()`. Tests: `McpUnauthorizedHeaderSubscriberTest`.
 
 **Why.** An expired token is refused by `OAuthSubscriber::handleException` with a
 bare 401. The spec requires the `resource_metadata` pointer on every 401; without
@@ -133,6 +145,8 @@ another route and 200 on the MCP route are untouched.
 
 ### M-05 — Stop publicly caching the discovery documents (narrows R-10) — plugin, S
 
+**Status: done 2026-12-14, as `no-store` (the smallest fix below).** The framework appends `private` to any cache header without `public`, so the response reads `no-store, private`; `no-store` is the directive that forbids storage. The SETUP.md note on the TLS gate is in place.
+
 **Why.** `OAuthMetadataController::json` sets `Cache-Control: public,
 max-age=3600` on documents built from client-supplied `X-Forwarded-*` headers.
 Any shared cache in front of the origin turns a single forged request into an
@@ -148,6 +162,8 @@ deployment guard, not a control.
 
 ### M-06 — Validate `approvedClientIds` on save (narrows R-31) — plugin, S
 
+**Status: moot, 2026-12-14.** The approved-client list was removed (commit `543dd25e2`), so there is nothing to validate.
+
 **Why.** Enforcement switches on the moment the list is non-empty. A typo
 through the API locks every client out with "This application is not approved",
 and there is no UI to see or fix the list (R-32 stays deferred). Validating the
@@ -162,6 +178,8 @@ listing the unknown ids. Ten lines.
 **Tests.** `McpConfigAPITest` (new): unknown id → 422; known id saved.
 
 ### M-07 — Consent nonce (closes the remaining half of R-01) — OAuth plugin, S, **needs architect sign-off**
+
+**Status: done in code and tests 2026-12-14; awaiting sign-off.** Consent is POST-only, the nonce is session-bound and single use, and the form posts only `authorized` and `consent_nonce`. The full write-up is `docs/ARCHITECT-SIGNOFF-CORE-OAUTH.md`. Not merged until the architect signs off. The Vue bundle needs rebuilding before release checklist item 7 can pass.
 
 **Why.** After `ConsentGuardTrait` the strong variant is closed. What remains: a
 signed-in user who follows a crafted `/oauth2/authorize/consent?…&authorized=true`
@@ -199,15 +217,59 @@ release date arrives.
 
 | Id | Closes | Change | Size |
 |---|---|---|---|
-| M-08 | R-24 | In `McpController::handle` `catch (Throwable)` and in `ToolsCallHandler`, log `get_class`, message and the first 2 KB of the trace at `error` with the correlation id. Never the token; the tripwire test already guards that. | S |
-| M-09 | R-23 | In `McpConfigAPI::update`, after saving, one `McpOperatorLogger` line: actor user id, which keys changed, how many grid rows `saveFlags()` changed. No audit row, no diff table. | S |
+| M-08 (done 2026-12-14) | R-24 | In `McpController::handle` `catch (Throwable)` and in `ToolsCallHandler`, log `get_class`, message and the first 2 KB of the trace at `error` with the correlation id. Never the token; the tripwire test already guards that. | S |
+| M-09 (done 2026-12-14, with a table) | R-23 | In `McpConfigAPI::update`, after saving, one `McpOperatorLogger` line: actor user id, which keys changed, how many grid rows `saveFlags()` changed. No audit row, no diff table. | S |
 | M-10 | R-30 | Wrap `McpConfigAPI::update` in `beginTransaction / commitTransaction / rollBackTransaction`. | S |
-| M-11 | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
-| M-12 | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
-| M-13 | R-16 | `InitializeHandler`: drop the tool name from `instructions`, or build the sentence only if `rest_get_pim_myself` passes the gate. | S |
-| M-14 | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
+| M-11 (done 2026-12-14) | R-33 | `McpHealthCheck::checkModuleEnabled` hint: replace "Enable the MCP module via Admin → Modules" with the truth: the row is set by the installer and re-enabled with `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp'`. Leave the two-switch design alone. | S |
+| M-12 (done 2026-12-14) | R-14 | Ship tool descriptions with zero code: run `php devTools/core/console.php generate-open-api-doc` in the release pipeline before phing packages; `build/build.xml:60-67` already copies `build/` except `dist`, so `build/orangehrm-v2.json` lands in the package and `OpenApiLoader` finds it. Add the step to the release runbook and make `mcp:doctor`'s "Tool descriptions available" a FAIL rather than a note when the file is missing. | S |
+| M-13 (done 2026-12-14) | R-16 | `InitializeHandler`: drop the tool name from `instructions`, or build the sentence only if `rest_get_pim_myself` passes the gate. | S |
+| M-14 (done 2026-12-14) | R-21 (wording), R-06, R-27, R-10 | `docs/SETUP.md`: (a) the "audience" paragraph at lines 37-45 is stale, the mobile app is now always refused; (b) say that a purged employee's user id remains in `ohrm_mcp_audit_log` by design; (c) say that an MCP token is also a REST token; (d) replace "values are never recoverable" with "not stored, but low-entropy arguments such as an employee number are correlatable"; (e) the TLS gate is advisory behind a proxy. | S |
 
 ---
+
+**M-09 status, 2026-12-14: done, with a table.** Each save that changes a setting or a tool
+writes one row to `ohrm_mcp_config_change_log` (migration 5.10, no foreign key to the actor, so
+a purged user's id stays on purpose). The row names the changed settings, the actor, the count of
+tools that changed, and a JSON `details` column: each changed setting's before and after value,
+role ids added and removed, and each changed tool's before and after flags. The save and the
+row commit in one transaction, which also completes M-10. The application log line is written at
+`warning`, because the logger records only warnings and above outside debug mode. Tests:
+`McpConfigChangeTest`, `ConfigChangeWriterTest`, `McpOperatorLoggerConfigChangeTest`,
+`MigrationSchemaTest`. Not covered: a database test that `update()` writes the row and rolls back
+on failure, and a fresh-install run of the migration.
+
+**M-11 and M-12 status, 2026-12-14: done.**
+- **M-11:** the disabled-module hint now gives the repair statement, `UPDATE ohrm_module SET status = 1 WHERE name = 'mcp';`, for whoever runs the database. The two-switch design is unchanged.
+- **M-12:** `build/build.xml` runs `generate-open-api-doc` before the package is copied (new `openapi` target, which `build` depends on). `mcp:doctor` has a new `tool_descriptions` check that FAILs when `build/orangehrm-v2.json` is missing or empty, and the doctor exits non-zero. The Phing target has not been run, since Phing is not set up in the dev container.
+- The doctor now runs five checks, not four. The release checklist expected seven, which was wrong.
+
+**M-08 status, 2026-12-14: done.** `McpConfigAPI::update()` snapshots the enabled
+switch, verb switches and allowed roles before the save, and compares after it.
+`saveApiPermissions()` now returns the DAO's changed-row count. One
+`mcp.config_changed` info line is written only when a setting or a grid row
+changed, so a no-op save writes nothing. The line holds the actor's user id, the
+names of the changed settings, and the row count, never values. Tests:
+`McpConfigChangeTest`, `McpOperatorLoggerConfigChangeTest`. Not covered: a test
+that `update()` itself writes the line, which needs the database.
+
+**M-08 status, 2026-12-14: done.** The cause is logged at `McpController`, not
+`ToolsCallHandler`, because the correlation id exists only there. The log record
+is built by `Service/McpFailureReport`: exception class and message for every
+cause in the chain, and the first 2 KB of the innermost trace with frame
+arguments left out. Exception messages are free text, so they are redacted first: bearer
+tokens, long opaque strings and email addresses are replaced, and each message is capped at 300
+characters. Redaction is pattern-based, so it will miss an employee number or name written in
+plain words. Covers dispatch failures, unexpected throwables and failed notifications. Tests:
+`McpFailureReportTest`.
+
+**M-15 status, 2026-12-14: done (not in the original list).** Write tools were built
+and only the switches stopped them, and the configuration screen hardcoded its verbs. Now
+`ApiVerb::supported()` is the one place a verb is declared as served (MVP: read only). The
+tool factory builds no tool for an unserved verb, the catalog and permission summary count only
+served verbs, and classes with no served verb get no row. The configuration screen takes its
+switches and columns from the server (`verbOptions`), and its warnings are keyed by risk tier.
+Enabling a verb later means adding it to `supported()`; the screen follows without a change.
+Tests: `ApiVerbTest`, `GenericToolFactoryTest`, updated `ApiCatalogTest`.
 
 ## 4. Deferred past MVP, and why
 
@@ -240,7 +302,7 @@ consent finding were invisible to tests that encoded the same assumptions.
 1. Fresh install to 5.10 **and** upgrade a 5.9 database: `ohrm_mcp_*` tables
    present, 153 permission rows, `mcp.config.enabled = 0`, all three write
    switches `0`, `CandidateAPI.can_read = 0`.
-2. `php bin/console mcp:doctor`: 7 PASS with the OpenAPI document present
+2. `php bin/console mcp:doctor`: all five checks PASS (enabled, client, discovery, TLS, tool descriptions). Without the OpenAPI document the tool descriptions check FAILs
    (M-12), and confirm it FAILs when the only client is the mobile app.
 3. Claude Code end to end from a clean machine: 401 → discovery → login →
    consent → `initialize` → `tools/list` → `rest_get_pim_myself`. Then with the

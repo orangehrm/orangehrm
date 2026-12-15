@@ -144,7 +144,7 @@
           </oxd-grid>
         </oxd-form-row>
 
-        <oxd-form-row v-if="config.verbs.delete">
+        <oxd-form-row v-if="dangerousVerbEnabled">
           <oxd-alert
             type="error"
             :show="true"
@@ -153,7 +153,7 @@
               Permission."
           ></oxd-alert>
         </oxd-form-row>
-        <oxd-form-row v-else-if="config.verbs.create || config.verbs.update">
+        <oxd-form-row v-else-if="warnedVerbEnabled">
           <oxd-alert
             type="warn"
             :show="true"
@@ -315,32 +315,12 @@
 import {OxdAlert, OxdIcon, OxdSwitchInput} from '@ohrm/oxd';
 import {APIService} from '@/core/util/services/api.service';
 
-const VERBS = [
-  {
-    key: 'read',
-    label: 'Read',
-    risk: 'none',
-  },
-  {
-    key: 'create',
-    label: 'Create',
-    risk: 'warn',
-  },
-  {
-    key: 'update',
-    label: 'Update',
-    risk: 'warn',
-  },
-  {
-    key: 'delete',
-    label: 'Delete',
-    risk: 'danger',
-  },
-];
+// The verbs come from the server (verbOptions), so a verb the release starts
+// serving appears here without a change to this screen (M-15).
 
-function emptyCounts() {
+function emptyCounts(verbs) {
   const counts = {};
-  VERBS.forEach((v) => {
+  verbs.forEach((v) => {
     counts[v.key] = {available: 0, enabled: 0};
   });
   return counts;
@@ -403,21 +383,21 @@ export default {
   data() {
     return {
       isLoading: false,
-      verbs: VERBS,
+      verbs: [],
       // Past this many tools, tool selection measurably degrades. Shown as a
       // warning rather than enforced: a large instance may still want them.
       toolCountCeiling: 120,
       showAdvanced: false,
       config: {
         enabled: false,
-        verbs: {read: true, create: false, update: false, delete: false},
+        verbs: {},
       },
       modules: [],
       health: {ready: true, results: []},
       // Shaped like the loaded payload, because the first render happens before
       // the GET resolves. An empty object here means the summary bar reads
       // `undefined.available` and takes the whole screen down.
-      counts: {tools: emptyCounts(), classes: 0},
+      counts: {tools: emptyCounts([]), classes: 0},
       availableRoles: [],
       // Checkbox state keyed by id/class name so the template binds directly;
       // flattened back to arrays on save.
@@ -465,14 +445,17 @@ export default {
      * numbers move as the administrator clicks.
      */
     liveCounts() {
-      const totals = {read: 0, create: 0, update: 0, delete: 0};
+      const totals = {};
+      this.verbs.forEach((v) => {
+        totals[v.key] = 0;
+      });
       this.modules.forEach((group) => {
         group.apis.forEach((api) => {
           const row = this.permissions[api.apiName];
           if (!row) return;
           api.verbs.forEach((v) => {
             if (row[v.verb] && this.config.verbs[v.verb]) {
-              totals[v.verb] += v.tools;
+              totals[v.verb] = (totals[v.verb] || 0) + v.tools;
             }
           });
         });
@@ -480,8 +463,23 @@ export default {
       return totals;
     },
 
+    dangerousVerbEnabled() {
+      return this.verbs.some(
+        (v) => v.risk === 'danger' && this.config.verbs[v.key],
+      );
+    },
+
+    warnedVerbEnabled() {
+      return this.verbs.some(
+        (v) => v.risk === 'warn' && this.config.verbs[v.key],
+      );
+    },
+
     totalEnabledTools() {
-      return VERBS.reduce((sum, v) => sum + this.liveCounts[v.key], 0);
+      return this.verbs.reduce(
+        (sum, v) => sum + (this.liveCounts[v.key] || 0),
+        0,
+      );
     },
 
     failedCheckCount() {
@@ -501,12 +499,16 @@ export default {
         .then(({data}) => {
           const d = data.data;
           this.config.enabled = d.enabled;
+          this.verbs = d.verbOptions || [];
           this.config.verbs = {...this.config.verbs, ...(d.verbs || {})};
           this.availableRoles = d.availableRoles || [];
           this.modules = d.modules || [];
           this.health = d.healthChecks || {ready: true, results: []};
           this.counts = {
-            tools: {...emptyCounts(), ...((d.counts || {}).tools || {})},
+            tools: {
+              ...emptyCounts(this.verbs),
+              ...((d.counts || {}).tools || {}),
+            },
             classes: (d.counts || {}).classes || 0,
           };
 

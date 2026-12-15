@@ -19,6 +19,8 @@
 
 namespace OrangeHRM\Mcp\Tool\Rest;
 
+use OrangeHRM\Mcp\Tool\ApiVerb;
+
 /**
  * Joins the framework's route collection with the OpenAPI document to produce
  * one tool per REST operation.
@@ -65,6 +67,11 @@ class GenericToolFactory
         if ($this->tools === null) {
             $tools = [];
             foreach ($this->routeMap->all() as $name => $route) {
+                // A verb this release does not serve gets no tool, so it cannot
+                // be dispatched even if its switch is on (M-15).
+                if (!in_array(ApiVerb::fromMethod($route->getMethod()), ApiVerb::supported(), true)) {
+                    continue;
+                }
                 $tools[$name] = new GenericTool(
                     $route,
                     $this->openApi->getOperation($route->getMethod(), $route->getPath())

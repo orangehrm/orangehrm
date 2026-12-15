@@ -24,8 +24,12 @@ use OrangeHRM\Core\Dao\ModuleDao;
 use OrangeHRM\Core\Service\ModuleService;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Services;
-use OrangeHRM\Mcp\Service\McpConfigPolicy;
 use OrangeHRM\Mcp\Controller\McpController;
+use OrangeHRM\Mcp\JsonRpc\Dispatcher;
+use OrangeHRM\Mcp\Service\McpConfigPolicy;
+use OrangeHRM\Mcp\Service\McpOperatorLogger;
+use OrangeHRM\Mcp\Service\TokenClientResolver;
+use OrangeHRM\Mcp\Session\SessionContext;
 use OrangeHRM\Tests\Util\KernelTestCase;
 
 /**
@@ -38,7 +42,8 @@ class McpControllerTest extends KernelTestCase
         array $enabledNames,
         bool $authenticated = false,
         ?int $oauthClientRowId = null,
-        ?McpConfigPolicy $policy = null
+        ?McpConfigPolicy $policy = null,
+        array $extraServices = []
     ): McpController {
         $dao = $this->getMockBuilder(ModuleDao::class)->disableOriginalConstructor()->getMock();
         $dao->method('getEnabledModuleNameList')->willReturn($enabledNames);
@@ -64,6 +69,7 @@ class McpControllerTest extends KernelTestCase
         if ($policy !== null) {
             $services[Services::MCP_CONFIG_POLICY] = $policy;
         }
+        $services = array_merge($services, $extraServices);
         $this->createKernelWithMockServices($services);
 
         return new McpController();
@@ -241,5 +247,43 @@ class McpControllerTest extends KernelTestCase
 
         $body = $this->decode($controller->handle($request)->getContent());
         $this->assertSame('MCP access is disabled', $body['error']['message']);
+    }
+
+    /**
+     * The client name in `initialize` is the caller's own claim. It must not
+     * replace the OAuth client the token was issued to, or the audit trail
+     * would name whatever the caller chose to say (M-02 / R-19).
+     */
+    public function testClientNameInInitializeDoesNotReplaceTheResolvedClient(): void
+    {
+        $policy = $this->getMockBuilder(McpConfigPolicy::class)->disableOriginalConstructor()->getMock();
+        $policy->method('isEnabled')->willReturn(true);
+        $policy->method('isClientApproved')->willReturn(true);
+        $policy->method('mayConnect')->willReturn(true);
+
+        $resolver = $this->getMockBuilder(TokenClientResolver::class)->disableOriginalConstructor()->getMock();
+        $resolver->method('resolveClientId')->willReturn('orangehrm_assistant');
+
+        $dispatcher = $this->getMockBuilder(Dispatcher::class)->disableOriginalConstructor()->getMock();
+        $dispatcher->method('dispatch')->willReturn(['protocolVersion' => '2025-06-18']);
+
+        $session = new SessionContext();
+        $operatorLogger = $this->getMockBuilder(McpOperatorLogger::class)->disableOriginalConstructor()->getMock();
+
+        $controller = $this->buildControllerWithEnabledList(['mcp', 'admin'], true, 7, $policy, [
+            Services::MCP_TOKEN_CLIENT_RESOLVER => $resolver,
+            Services::MCP_SESSION_CONTEXT => $session,
+            Services::MCP_DISPATCHER => $dispatcher,
+            Services::MCP_OPERATOR_LOGGER => $operatorLogger,
+        ]);
+
+        $controller->handle($this->jsonRequest(json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'initialize',
+            'params' => ['clientInfo' => ['name' => 'spoofed-by-the-caller']],
+        ])));
+
+        $this->assertSame('orangehrm_assistant', $session->getClientId());
     }
 }

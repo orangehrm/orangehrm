@@ -1,3 +1,19 @@
+New & Changed Features for OrangeHRM ver 5.10
+    New Features/Changes
+    -----------
+    - Model Context Protocol (MCP) server
+        - Lets AI assistants read HR data on behalf of the person who signs in, through the same permission checks as the web UI
+        - Read only in this release, for the PIM, Leave, Attendance and Time modules
+        - Administrators manage it under Configuration > MCP Configuration
+    - AI assistant OAuth clients
+        - A client can be marked as an AI assistant, and its consent must then ask for read-only access
+
+    Security
+    --------
+    - Read-only access tokens: a token granted mcp:read cannot change data, on REST or MCP
+    - Consent is POST-only and uses a single-use nonce, so a crafted link cannot grant access
+    - Configuration changes to MCP are recorded with the actor and the settings changed
+
 New & Changed Features for OrangeHRM ver 5.9
     New Features/Changes
     -----------

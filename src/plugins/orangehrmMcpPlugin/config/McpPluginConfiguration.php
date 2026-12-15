@@ -42,6 +42,7 @@ use OrangeHRM\Mcp\Service\McpPromptService;
 use OrangeHRM\Mcp\Service\TokenClientResolver;
 use OrangeHRM\Mcp\Session\SessionContext;
 use OrangeHRM\Mcp\Subscriber\McpModuleStatusChangeSubscriber;
+use OrangeHRM\Mcp\Subscriber\McpUnauthorizedHeaderSubscriber;
 use OrangeHRM\Mcp\Tool\Rest\GenericToolFactory;
 use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
 use OrangeHRM\Mcp\Tool\Rest\RouteMap;
@@ -121,6 +122,7 @@ class McpPluginConfiguration implements PluginConfigurationInterface, ConsoleCon
         $this->getContainer()->set(Services::MCP_DISPATCHER, $dispatcher);
 
         $this->getEventDispatcher()->addSubscriber(new McpModuleStatusChangeSubscriber());
+        $this->getEventDispatcher()->addSubscriber(new McpUnauthorizedHeaderSubscriber());
     }
 
     /**

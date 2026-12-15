@@ -51,6 +51,14 @@ class McpDoctorCommand extends Command
         );
     }
 
+    /**
+     * Overridable so a test can supply the OpenAPI loader it needs.
+     */
+    protected function createHealthCheck(): McpHealthCheck
+    {
+        return new McpHealthCheck();
+    }
+
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $host = (string) $input->getOption('host');
@@ -64,7 +72,7 @@ class McpDoctorCommand extends Command
             $basePath = is_string($path) ? preg_replace('#/api/mcp/?$#', '', $path) : '';
         }
 
-        $results = (new McpHealthCheck())->all($host, $basePath);
+        $results = $this->createHealthCheck()->all($host, $basePath);
 
         $io = $this->getIO();
         $io->title('mcp:doctor');

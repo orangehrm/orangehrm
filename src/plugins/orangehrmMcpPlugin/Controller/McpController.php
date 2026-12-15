@@ -23,11 +23,13 @@ use OrangeHRM\Authentication\Auth\User as AuthUser;
 use OrangeHRM\Core\Controller\AbstractController;
 use OrangeHRM\Core\Controller\PublicControllerInterface;
 use OrangeHRM\Core\Traits\Auth\AuthUserTrait;
+use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Http\Response;
 use OrangeHRM\Mcp\JsonRpc\Envelope;
 use OrangeHRM\Mcp\JsonRpc\EnvelopeException;
 use OrangeHRM\Mcp\JsonRpc\ErrorCode;
+use OrangeHRM\Mcp\Service\McpFailureReport;
 use OrangeHRM\Mcp\Session\SessionContext;
 use OrangeHRM\Mcp\Traits\McpEnabledTrait;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
@@ -55,6 +57,7 @@ class McpController extends AbstractController implements PublicControllerInterf
     use McpDispatcherTrait;
     use McpSessionContextTrait;
     use McpOperatorLoggerTrait;
+    use LoggerTrait;
     use McpConfigPolicyTrait;
     use McpTokenClientResolverTrait;
 
@@ -185,10 +188,6 @@ class McpController extends AbstractController implements PublicControllerInterf
             ));
         }
 
-        if (isset($payload['params']['clientInfo']['name'])) {
-            $this->getMcpSessionContext()->setClientId((string) $payload['params']['clientInfo']['name']);
-        }
-
         // Notifications get no body. Streamable HTTP wants 202 Accepted here.
         if ($envelope->isNotification()) {
             $this->dispatchNotification($envelope, $correlationId);
@@ -202,12 +201,16 @@ class McpController extends AbstractController implements PublicControllerInterf
         try {
             $result = $this->getMcpDispatcher()->dispatch($envelope);
         } catch (EnvelopeException $e) {
+            if ($e->getCode() === ErrorCode::INTERNAL_ERROR) {
+                $this->logFailure($e, $correlationId, 'dispatch');
+            }
             $this->logCall($envelope, $correlationId, $e->getCode(), $startedAt);
             return $this->error($envelope->getId(), $e->getCode(), $e->getMessage(), array_merge(
                 $e->getErrorData(),
                 ['correlation_id' => $correlationId, 'session_id' => $this->getMcpSessionContext()->getSessionId()]
             ));
         } catch (Throwable $e) {
+            $this->logFailure($e, $correlationId, 'dispatch');
             $this->logCall($envelope, $correlationId, ErrorCode::INTERNAL_ERROR, $startedAt);
             return $this->error($envelope->getId(), ErrorCode::INTERNAL_ERROR, 'Internal error', [
                 'category' => ErrorCode::CATEGORY_INTERNAL,
@@ -227,6 +230,19 @@ class McpController extends AbstractController implements PublicControllerInterf
     }
 
     /**
+     * Writes the cause of an internal failure under the correlation id the
+     * client received, so the two can be matched (M-08). Only the failure is
+     * logged here; the request, the token and the arguments are not.
+     */
+    private function logFailure(Throwable $e, string $correlationId, string $where): void
+    {
+        $this->getLogger()->error(
+            'mcp.internal_error',
+            McpFailureReport::describe($e, $correlationId, $where)
+        );
+    }
+
+    /**
      * Notifications are fire-and-forget; an unknown one must not be an error.
      */
     private function dispatchNotification(Envelope $envelope, string $correlationId): void
@@ -237,6 +253,7 @@ class McpController extends AbstractController implements PublicControllerInterf
         try {
             $this->getMcpDispatcher()->dispatch($envelope);
         } catch (Throwable $e) {
+            $this->logFailure($e, $correlationId, 'notification');
             $this->getMcpOperatorLogger()->logCall(
                 $this->getMcpSessionContext()->getSessionId(),
                 $envelope->getMethod(),
@@ -261,16 +278,26 @@ class McpController extends AbstractController implements PublicControllerInterf
         $response = $this->getResponse();
         $response->setStatusCode(Response::HTTP_UNAUTHORIZED);
         $response->headers->set('Content-Type', 'application/json');
-        $response->headers->set(
-            'WWW-Authenticate',
-            sprintf('Bearer realm="OrangeHRM MCP", resource_metadata="%s"', $metadataUrl)
-        );
+        $response->headers->set('WWW-Authenticate', self::wwwAuthenticateHeader($request));
         $response->setContent(Envelope::encodeError(null, ErrorCode::UNAUTHENTICATED, 'Unauthenticated', [
             'category' => ErrorCode::CATEGORY_AUTHORIZATION,
             'correlation_id' => $correlationId,
             'resource_metadata' => $metadataUrl,
         ]));
         return $response;
+    }
+
+    /**
+     * The Bearer challenge with its RFC 9728 pointer. Shared with the subscriber
+     * that adds it to 401s the OAuth layer produces before this controller runs
+     * (an expired token), so every 401 on /api/mcp says where to start again.
+     */
+    public static function wwwAuthenticateHeader(Request $request): string
+    {
+        $metadataUrl = OAuthMetadataController::getAppOrigin($request)
+            . OAuthMetadataController::PROTECTED_RESOURCE_PATH;
+
+        return sprintf('Bearer realm="OrangeHRM MCP", resource_metadata="%s"', $metadataUrl);
     }
 
     /**

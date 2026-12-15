@@ -17,6 +17,11 @@ What limits exposure:
 - Reads, creates, updates and deletes are four separate switches, and only Read
   ships on. A write tool is refused unless an administrator turns on both the verb
   and the API it belongs to.
+- An MCP token is also a REST token. It carries the same user's permissions, so it
+  can call the REST API directly. Turning MCP off stops MCP calls, but not REST
+  calls made with the same token. Tokens cannot be revoked one at a time. To cut
+  one off, disable its OAuth client or its user; this takes effect on the next call
+  (see "Cutting off an assistant").
 - Credentials, authentication configuration, purge and password endpoints are
   excluded in code and cannot be enabled by anyone. Endpoints that exist only to
   serve the web UI -- validation checks, menus, themes -- ship without a row and
@@ -24,7 +29,14 @@ What limits exposure:
   `ohrm_mcp_api_permission` brings one back if you need it.
 - Every call writes a row to `ohrm_mcp_audit_log` with user, session, tool,
   endpoint, status, latency and a SHA-256 digest of the arguments. Raw argument
-  values are never stored.
+  values are not stored, but the digest is not anonymity: a low-entropy argument
+  such as an employee number can be matched by hashing candidate values, so
+  anyone who can read the audit table can tell which calls concerned the same
+  record.
+- Purging an employee removes their user account, but the audit log keeps the
+  user ID on each of their past calls. This is deliberate: the log has no foreign
+  key to the user, so that a purge cannot erase the record of what was done.
+  Plan retention with that in mind.
 - Admin, then Configuration, then MCP Configuration is where all of this is set. It
   flags which APIs hold personal data (`Personal`) or compensation, immigration,
   evaluation and attachment data (`Highly sensitive`); none of the highly
@@ -72,7 +84,9 @@ believe one token specifically has leaked, disable or delete its client.
 - OrangeHRM 5.10 (this branch). Confirm with `php bin/console mcp:doctor`.
 - The `mcp` module enabled. It ships enabled.
 - **TLS.** The server refuses MCP requests over plain HTTP unless the host is
-  localhost. Behind a reverse proxy, forward `X-Forwarded-Proto`.
+  localhost. Behind a reverse proxy, forward `X-Forwarded-Proto`. The check
+  honours that header from any caller, so it is a deployment guard, not a
+  control: it does not stop a client that sets the header itself.
 
 ## 2. Register an OAuth client
 

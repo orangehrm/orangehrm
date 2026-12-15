@@ -21,6 +21,7 @@ namespace OrangeHRM\Mcp\Service;
 
 use OrangeHRM\Core\Traits\ORM\EntityManagerHelperTrait;
 use OrangeHRM\Entity\OAuthClient;
+use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
 use OrangeHRM\Mcp\Traits\Service\ModuleServiceTrait;
 use OrangeHRM\OAuth\Service\OAuthService;
@@ -57,6 +58,17 @@ class McpHealthCheck
     public const OAUTH_CLIENT_TABLE = 'ohrm_oauth2_client';
 
     /**
+     * @param OpenApiLoader|null $openApi where the tool descriptions are read
+     *                                    from; null reads the release location
+     */
+    public function __construct(?OpenApiLoader $openApi = null)
+    {
+        $this->openApi = $openApi;
+    }
+
+    private ?OpenApiLoader $openApi;
+
+    /**
      * Every check, in the order a reader should meet them: can the feature run
      * at all, then can a client authenticate, then is the surface configured.
      *
@@ -78,12 +90,42 @@ class McpHealthCheck
             $this->checkAssistantClientRegistered(),
             $this->checkDiscoveryAtHostRoot($basePath),
             $this->checkTls($host),
+            $this->checkToolDescriptions($this->openApi),
         ];
     }
 
     /**
-     * True when nothing is failing. A skip is not a failure: the OpenAPI
-     * document is enrichment, and an instance without one still serves tools.
+     * The tool descriptions come from the OpenAPI document that the release
+     * build generates. Without it every tool still works, but with no
+     * description, so a release without it is not ready (M-12 / R-14).
+     */
+    public function checkToolDescriptions(?OpenApiLoader $openApi = null): array
+    {
+        $label = 'Tool descriptions available';
+        $openApi = $openApi ?? new OpenApiLoader();
+
+        if (!$openApi->isAvailable() || $openApi->countOperations() === 0) {
+            return $this->result(
+                'tool_descriptions',
+                $label,
+                self::STATUS_FAIL,
+                'The OpenAPI document (build/orangehrm-v2.json) is missing or empty, so tools have no '
+                . 'descriptions. Generate it with: php devTools/core/console.php generate-open-api-doc'
+            );
+        }
+
+        return $this->result(
+            'tool_descriptions',
+            $label,
+            self::STATUS_PASS,
+            sprintf('%d operations described', $openApi->countOperations())
+        );
+    }
+
+    /**
+     * True when nothing is failing. A skip does not block readiness, because
+     * a check that cannot run (such as discovery without a base path) says
+     * nothing about the instance.
      *
      * @param array<int,array<string,string>> $results
      */
@@ -120,8 +162,9 @@ class McpHealthCheck
                 'enabled',
                 $label,
                 self::STATUS_FAIL,
-                'The MCP module is switched off in the database. No screen can turn it back on, '
-                . 'so this needs a repaired install.'
+                'The MCP module is switched off in the database, and no screen can change that. '
+                . 'Ask whoever runs the database to repair it: '
+                . "UPDATE ohrm_module SET status = 1 WHERE name = 'mcp';"
             );
         }
 

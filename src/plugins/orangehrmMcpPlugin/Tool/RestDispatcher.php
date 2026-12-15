@@ -52,6 +52,11 @@ class RestDispatcher
     use ServiceContainerTrait;
 
     /**
+     * Largest `limit` an assistant may ask for in one read (M-01 / R-03).
+     */
+    public const MAX_LIMIT = 100;
+
+    /**
      * Resolved grants, keyed by API class and verb, for the life of the request.
      *
      * tools/list asks about every tool in the catalog, and the generic router
@@ -92,6 +97,7 @@ class RestDispatcher
 
         $path = $this->expandPath($tool, $arguments);
         $params = $tool->buildParams($arguments);
+        $this->assertLimitWithinBounds($tool, $method, $params);
 
         $httpRequest = HttpRequest::create($path, $method);
         $httpRequest->headers->set('Content-Type', 'application/json');
@@ -132,6 +138,30 @@ class RestDispatcher
             'status' => $httpResponse->getStatusCode(),
             'payload' => is_array($decoded) ? $decoded : [],
         ];
+    }
+
+    /**
+     * The REST layer treats `limit=0` as "no limit" (Endpoint::getLimit), so a
+     * single tool call could dump a whole table. Reads are paginated for the
+     * assistant: the limit must be a positive number no larger than MAX_LIMIT.
+     */
+    private function assertLimitWithinBounds(ToolInterface $tool, string $method, array $params): void
+    {
+        if ($method !== HttpRequest::METHOD_GET || !array_key_exists('limit', $params)) {
+            return;
+        }
+        $limit = filter_var($params['limit'], FILTER_VALIDATE_INT);
+        if ($limit === false || $limit < 1 || $limit > self::MAX_LIMIT) {
+            throw new EnvelopeException(
+                ErrorCode::INVALID_PARAMS,
+                sprintf('`limit` must be between 1 and %d', self::MAX_LIMIT),
+                [
+                    'category' => ErrorCode::CATEGORY_VALIDATION,
+                    'tool' => $tool->getName(),
+                    'parameter' => 'limit',
+                ]
+            );
+        }
     }
 
     /**

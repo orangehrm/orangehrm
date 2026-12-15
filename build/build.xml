@@ -55,7 +55,28 @@
     </exec>
   </target>
 
-  <target name="build" depends="prepare,clean">
+  <!-- Tool descriptions for the MCP server (M-12 / R-14). Without this document
+       mcp:doctor fails, so it must run before the package is copied. -->
+  <!-- The OpenAPI generator comes from the app's vendor tree (zircote/swagger-php,
+       a dev requirement, so the no-dev flag must not be used here) and the dev tools' own
+       tree. A fresh checkout has neither. -->
+  <target name="deps.openapi">
+    <exec executable="composer" dir="${project.dir}/src" checkreturn="false" passthru="true">
+      <arg value="install" />
+    </exec>
+    <exec executable="composer" dir="${project.dir}/devTools/core" checkreturn="false" passthru="true">
+      <arg value="install" />
+    </exec>
+  </target>
+
+  <target name="openapi" depends="deps.openapi">
+    <exec executable="php" dir="${project.dir}" checkreturn="true" passthru="true">
+      <arg value="devTools/core/console.php"/>
+      <arg value="generate-open-api-doc"/>
+    </exec>
+  </target>
+
+  <target name="build" depends="prepare,clean,openapi">
     <echo>Copying files...</echo>
     <copy todir="${package.dir}" includeemptydirs="true">
       <fileset dir="${project.dir}">

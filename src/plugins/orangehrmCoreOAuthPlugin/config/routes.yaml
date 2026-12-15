@@ -34,7 +34,7 @@ admin_save_oauth_client:
 auth_oauth2_consent:
   path: /oauth2/authorize/consent
   controller: OrangeHRM\OAuth\Controller\OAuth2\AuthorizationController::handle
-  methods: [ GET ]
+  methods: [ POST ]
 
 auth_oauth2_authorize:
   path: /oauth2/authorize

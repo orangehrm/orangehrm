@@ -24,6 +24,7 @@ use OrangeHRM\Core\Controller\AbstractViewController;
 use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Core\Traits\UserRoleManagerTrait;
 use OrangeHRM\Framework\Http\Request;
+use OrangeHRM\OAuth\Controller\AuthorizationController as ConsentPageController;
 use OrangeHRM\OAuth\Dto\Entity\UserEntity;
 use OrangeHRM\OAuth\Traits\ConsentGuardTrait;
 use OrangeHRM\OAuth\Traits\OAuthServerTrait;
@@ -38,6 +39,11 @@ class AuthorizationController extends AbstractViewController
     use UserRoleManagerTrait;
     use OAuthServerTrait;
     use PsrHttpFactoryHelperTrait;
+
+    /**
+     * Body field carrying the nonce from the consent form.
+     */
+    public const CONSENT_NONCE_FIELD = 'consent_nonce';
 
     /**
      * @param Request $request
@@ -57,6 +63,10 @@ class AuthorizationController extends AbstractViewController
                 );
             }
 
+            // The consent form must have been rendered for this session. A
+            // link someone else built carries no nonce, so it is refused here.
+            $this->assertConsentNonce($request);
+
             $server = $this->getOAuthServer()->getServer();
             $psrRequest = $this->getPsrHttpFactoryHelper()->createPsr7Request($request);
             $authRequest = $server->validateAuthorizationRequest($psrRequest);
@@ -65,7 +75,7 @@ class AuthorizationController extends AbstractViewController
             $authRequest->setUser($user);
 
             $authorized = filter_var(
-                $psrRequest->getQueryParams()['authorized'],
+                $request->request->get('authorized'),
                 FILTER_VALIDATE_BOOLEAN,
                 FILTER_NULL_ON_FAILURE
             );
@@ -87,5 +97,35 @@ class AuthorizationController extends AbstractViewController
                         ->generateHttpResponse($psrResponse)
                 );
         }
+    }
+
+    /**
+     * Accepts the submitted nonce only if it belongs to a form still open in
+     * this session, and spends that form's nonce. A captured submission cannot
+     * be replayed, because its nonce is gone after the first use.
+     *
+     * @throws OAuthServerException when the nonce is missing, wrong or used up
+     */
+    private function assertConsentNonce(Request $request): void
+    {
+        $submitted = (string) $request->request->get(self::CONSENT_NONCE_FIELD, '');
+        $openForms = (array) $this->getAuthUser()->getAttribute(ConsentPageController::CONSENT_NONCE_ATTRIBUTE, []);
+
+        // Only the form that matched is spent. A wrong value spends nothing, so
+        // a bad submission cannot close the other tabs' forms.
+        if ($submitted !== '') {
+            foreach ($openForms as $index => $nonce) {
+                if (is_string($nonce) && hash_equals($nonce, $submitted)) {
+                    unset($openForms[$index]);
+                    $this->getAuthUser()->setAttribute(
+                        ConsentPageController::CONSENT_NONCE_ATTRIBUTE,
+                        array_values($openForms)
+                    );
+                    return;
+                }
+            }
+        }
+
+        throw OAuthServerException::accessDenied('Consent form expired, start again');
     }
 }
