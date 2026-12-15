@@ -19,6 +19,7 @@
 
 namespace OrangeHRM\Tests\Mcp\Tool;
 
+use OrangeHRM\Mcp\Tool\ApiModules;
 use OrangeHRM\Mcp\Tool\ApiVerb;
 use OrangeHRM\Mcp\Tool\Rest\GenericToolFactory;
 use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
@@ -40,6 +41,7 @@ class GenericToolFactoryTest extends TestCase
     public function testWriteRoutesBuildNoTool(): void
     {
         $routes = [
+            'admin' => new RestRoute('GET', '/api/v2/admin/users', 'OrangeHRM\\Admin\\Api\\UserAPI', []),
             'get' => new RestRoute('GET', '/api/v2/leave/leave-types', 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI', []),
             'post' => new RestRoute('POST', '/api/v2/leave/leave-types', 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI', []),
             'delete' => new RestRoute('DELETE', '/api/v2/leave/leave-types/{id}', 'OrangeHRM\\Leave\\Api\\LeaveTypeAPI', []),
@@ -52,9 +54,17 @@ class GenericToolFactoryTest extends TestCase
 
         $tools = (new GenericToolFactory($routeMap, $openApi))->allTools();
 
-        $this->assertSame(['get'], array_keys($tools));
+        $this->assertSame(['get'], array_keys($tools), 'out-of-scope modules get no tool');
         foreach ($tools as $tool) {
             $this->assertContains(ApiVerb::fromMethod($tool->getVerb()), ApiVerb::supported());
         }
+    }
+
+    public function testOnlyTheScopedModulesAreServed(): void
+    {
+        $this->assertSame(['pim', 'leave', 'attendance', 'time'], ApiModules::served());
+        $this->assertTrue(ApiModules::isServed('pim'));
+        $this->assertFalse(ApiModules::isServed('admin'));
+        $this->assertFalse(ApiModules::isServed('core'));
     }
 }
