@@ -163,8 +163,8 @@ them, remove the connector and add it again.
 
 **Troubleshooting**
 
-- **Not detected:** the discovery documents do not answer at the host root. Run
-  `mcp:doctor` and fix the discovery check (section 2).
+- **Not detected:** the discovery documents do not answer. Run `mcp:doctor` with the MCP
+  server URL and fix the discovery check (section 2).
 - **The consent screen says `invalid_scope`:** the assistant did not ask for `mcp:read`,
   and the client is flagged as an AI assistant. This path has not been tested end to end,
   so confirm with Anthropic that claude.ai requests `mcp:read` before you rely on it.
@@ -176,8 +176,14 @@ them, remove the connector and add it again.
 ### Connect from Claude Code
 
 ```bash
-claude mcp add --transport http orangehrm https://your-host/<subpath>/web/index.php/api/mcp
+claude mcp add --transport http --client-id <client_id> --callback-port <port> \
+  orangehrm https://your-host/<subpath>/web/index.php/api/mcp
 ```
+
+The client ID is the one shown for the registered OAuth client, and the port is the one
+in its redirect URI (`http://localhost:<port>/callback`). Without `--client-id`, Claude
+Code tries to register itself, which this server does not offer, and the connection
+fails. Without `--callback-port` it picks a random port that cannot match.
 
 The client opens a browser at the OrangeHRM sign-in. The person signs in as themselves,
 then sees the consent screen. The screen lists what the assistant asks for. Approving
@@ -195,7 +201,7 @@ refreshed token keeps `mcp:read`.
 From the server, run:
 
 ```bash
-php bin/console mcp:doctor --host https://your-host
+php bin/console mcp:doctor --host https://your-host/<subpath>/web/index.php/api/mcp
 ```
 
 It prints five checks:
@@ -204,7 +210,7 @@ It prints five checks:
 |---|---|
 | MCP enabled | the module is on and the master switch is on |
 | Assistant client registered | at least one enabled client flagged as an AI assistant exists |
-| Discovery at host root | the three discovery documents answer at the host root |
+| Assistants can find this server | from the MCP server URL, the protected-resource document answers and the sign-in details answer at one of the places an assistant looks |
 | Secure connection | the host is HTTPS, or localhost |
 | Tool descriptions available | `build/orangehrm-v2.json` exists and describes operations |
 
