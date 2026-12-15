@@ -151,4 +151,40 @@ class McpHealthCheckTest extends TestCase
         );
         $this->assertSame('http://localhost', McpHealthCheck::originOf('http://localhost/x'));
     }
+
+    public function testAppSubpathIsEmptyForARootInstall(): void
+    {
+        $this->assertSame('', McpHealthCheck::appSubpath('https://hr.example.com/api/mcp'));
+        $this->assertSame('', McpHealthCheck::appSubpath('https://hr.example.com/web/index.php/api/mcp'));
+    }
+
+    public function testAppSubpathIsTheFolderBeforeTheApplication(): void
+    {
+        $this->assertSame(
+            '/hr',
+            McpHealthCheck::appSubpath('https://hr.example.com/hr/web/index.php/api/mcp')
+        );
+    }
+
+    public function testAppSubpathIsNullWithoutAUrlOrForUnsafeCharacters(): void
+    {
+        $this->assertNull(McpHealthCheck::appSubpath('localhost'));
+        $this->assertNull(McpHealthCheck::appSubpath('https://hr.example.com/a b/api/mcp'));
+        $this->assertNull(McpHealthCheck::appSubpath('https://hr.example.com/a;rm/api/mcp'));
+    }
+
+    public function testNginxRulesRewriteBothDocumentsIntoTheApplication(): void
+    {
+        $rules = McpHealthCheck::nginxRules('/hr');
+
+        $this->assertStringContainsString(
+            'rewrite ^ /hr/web/index.php/.well-known/oauth-authorization-server last;',
+            $rules
+        );
+        $this->assertStringContainsString(
+            'rewrite ^ /hr/web/index.php/.well-known/oauth-protected-resource last;',
+            $rules
+        );
+        $this->assertStringContainsString('location /.well-known/oauth-protected-resource/ {', $rules);
+    }
 }

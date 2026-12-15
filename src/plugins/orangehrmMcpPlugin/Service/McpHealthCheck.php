@@ -244,6 +244,49 @@ class McpHealthCheck
     }
 
     /**
+     * The path OrangeHRM is installed under, from the MCP URL the operator passes
+     * in: '' for a root install, '/hr' for https://host/hr/web/index.php/api/mcp.
+     * Null when the URL is not usable, or the path holds characters that must not
+     * be pasted into a web-server config.
+     */
+    public static function appSubpath(string $host): ?string
+    {
+        if (strpos($host, '://') === false) {
+            return null;
+        }
+        $path = parse_url($host, PHP_URL_PATH);
+        $path = is_string($path) ? $path : '';
+
+        $index = strpos($path, '/web/index.php');
+        $subpath = $index !== false
+            ? substr($path, 0, $index)
+            : preg_replace('#/api/mcp/?$#', '', $path);
+        $subpath = rtrim((string) $subpath, '/');
+
+        return preg_match('#^[A-Za-z0-9._/-]*$#', $subpath) === 1 ? $subpath : null;
+    }
+
+    /**
+     * The nginx rules that hand the two discovery documents to OrangeHRM. They
+     * belong in the site's server block. A paste-ready snippet, not applied anywhere.
+     */
+    public static function nginxRules(string $subpath): string
+    {
+        $target = $subpath . '/web/index.php';
+        return implode("\n", [
+            'location = /.well-known/oauth-authorization-server {',
+            "    rewrite ^ {$target}/.well-known/oauth-authorization-server last;",
+            '}',
+            'location = /.well-known/oauth-protected-resource {',
+            "    rewrite ^ {$target}/.well-known/oauth-protected-resource last;",
+            '}',
+            'location /.well-known/oauth-protected-resource/ {',
+            "    rewrite ^ {$target}/.well-known/oauth-protected-resource last;",
+            '}',
+        ]);
+    }
+
+    /**
      * The scheme, host and port of a URL, without its path.
      */
     public static function originOf(string $url): string

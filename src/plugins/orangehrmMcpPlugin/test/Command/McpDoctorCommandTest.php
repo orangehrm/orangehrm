@@ -312,4 +312,25 @@ class McpDoctorCommandTest extends KernelTestCase
         $this->assertStringContainsString('generate-open-api-doc', $command->getDisplay());
         $this->assertSame(1, $command->getStatusCode());
     }
+
+    public function testAFailedDiscoveryPrintsTheRulesForThisInstallsPath(): void
+    {
+        $command = $this->buildCommand(['discovery' => 'missing']);
+        $command->execute(['--host' => 'https://hr.example.com/hr/web/index.php/api/mcp']);
+
+        $output = $command->getDisplay();
+        $this->assertStringContainsString('Add these rules to the OrangeHRM server block', $output);
+        $this->assertStringContainsString(
+            'rewrite ^ /hr/web/index.php/.well-known/oauth-protected-resource last;',
+            $output
+        );
+    }
+
+    public function testAPassingDiscoveryPrintsNoRules(): void
+    {
+        $command = $this->buildCommand();
+        $command->execute(['--host' => 'https://hr.example.com']);
+
+        $this->assertStringNotContainsString('Add these rules', $command->getDisplay());
+    }
 }
