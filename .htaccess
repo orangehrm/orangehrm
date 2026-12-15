@@ -1,6 +1,6 @@
 IndexIgnore *
 Options All -Indexes
-RedirectMatch 404 /\..*$
+RedirectMatch 404 /\.(?!well-known/).*$
 
 <Files log.txt>
 order allow,deny
