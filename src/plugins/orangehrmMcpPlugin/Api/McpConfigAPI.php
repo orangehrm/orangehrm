@@ -306,7 +306,7 @@ class McpConfigAPI extends Endpoint implements ResourceEndpoint
         // The screen is the one place that can answer the discovery question
         // for certain: this request arrived the way a client's would, so
         // whatever sits between the host and the application is right here.
-        $results = (new McpHealthCheck())->all($host, $httpRequest->getBaseUrl());
+        $results = (new McpHealthCheck())->all($host);
 
         return ['ready' => McpHealthCheck::isReady($results), 'results' => $results];
     }
