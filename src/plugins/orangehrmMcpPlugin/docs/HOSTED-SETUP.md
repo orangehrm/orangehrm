@@ -1,7 +1,9 @@
 # Setting up the MCP server on a hosted OrangeHRM instance
 
 _Covers the `mcp` branch as of 2026-12-15. For the developer's local setup, and for the
-connection steps and the redirect-URI rules, see [`SETUP.md`](SETUP.md). Where the two
+connection steps and the redirect-URI rules, see [`SETUP.md`](SETUP.md). For the web-server
+rules, certificate, client registration and Claude Code connection step by step, see
+[`WEB-SERVER-AND-CLIENT-SETUP.md`](WEB-SERVER-AND-CLIENT-SETUP.md). Where the documents
 disagree, this document is current._
 
 This guide is for an administrator who runs OrangeHRM on a server other people use,
