@@ -60,9 +60,26 @@ class McpHealthCheck
      * @param OpenApiLoader|null $openApi where the tool descriptions are read
      *                                    from; null reads the release location
      */
-    public function __construct(?OpenApiLoader $openApi = null)
+    /** @var callable(string): ?array */
+    private $fetch;
+
+    /**
+     * The two documents an assistant reads from the host root, and the key each
+     * must contain to count as a discovery document.
+     */
+    private const DISCOVERY_DOCUMENTS = [
+        '/.well-known/oauth-protected-resource' => 'resource',
+        '/.well-known/oauth-authorization-server' => 'authorization_endpoint',
+    ];
+
+    /**
+     * @param callable(string): ?array|null $fetch Returns ['status' => int, 'body' => string],
+     *                                             or null when the URL cannot be reached.
+     */
+    public function __construct(?OpenApiLoader $openApi = null, ?callable $fetch = null)
     {
         $this->openApi = $openApi;
+        $this->fetch = $fetch ?? [self::class, 'fetchUrl'];
     }
 
     private ?OpenApiLoader $openApi;
@@ -82,12 +99,12 @@ class McpHealthCheck
      *                              application, which only a real request
      *                              knows; null skips the discovery check
      */
-    public function all(string $host, ?string $basePath = null): array
+    public function all(string $host): array
     {
         return [
             $this->checkEnabled(),
             $this->checkAssistantClientRegistered(),
-            $this->checkDiscoveryAtHostRoot($basePath),
+            $this->checkDiscoveryAtHostRoot($host),
             $this->checkTls($host),
             $this->checkToolDescriptions($this->openApi),
         ];
@@ -180,53 +197,116 @@ class McpHealthCheck
     }
 
     /**
-     * Whether a client will be able to find this server at all.
-     *
-     * An MCP client drops the path when it builds the discovery URL: told the
-     * server is at `https://host/a/b/api/mcp`, it fetches
-     * `https://host/.well-known/oauth-authorization-server`. So an instance
-     * served from a subpath advertises endpoints nobody can reach -- the
-     * authorization request dies before a token is issued, and the only symptom
-     * an administrator sees is a client that will not connect.
-     *
-     * An empty base URL is exactly the condition: the application answers at
-     * the host root, which also means the webserver sends unmatched paths to
-     * the front controller. Anything else -- a subpath, or `/index.php` because
-     * no rewrite is configured -- fails, and both fail for the same reason.
-     *
-     * The remedy is a hostname of its own with the document root set to `web/`.
-     * That is not a workaround for development: two instances cannot share a
-     * hostname, because they cannot both own its well-known paths.
-     *
-     * @param string|null $basePath
-     * @return array<string,string>
+     * Requests the two discovery documents from the host root, the way an
+     * assistant does, and requires each to answer with JSON that has its key.
+     * Passing a subpath install is not a failure by itself: what matters is
+     * whether the web server serves the documents at the root.
      */
-    public function checkDiscoveryAtHostRoot(?string $basePath): array
+    public function checkDiscoveryAtHostRoot(string $host): array
     {
         $label = 'Assistants can find this server';
 
-        if ($basePath === null) {
+        if (strpos($host, '://') === false) {
             return $this->result(
                 'discovery',
                 $label,
                 self::STATUS_SKIP,
-                'Only a request knows where this instance is mounted. '
-                . 'Pass the MCP server URL with --host to check it.'
+                'Pass the MCP server URL with --host to check it.'
             );
         }
 
-        if (rtrim($basePath, '/') === '') {
-            return $this->result('discovery', $label, self::STATUS_PASS, '');
+        $origin = self::originOf($host);
+        $problems = [];
+        foreach (self::DISCOVERY_DOCUMENTS as $path => $requiredKey) {
+            $url = $origin . $path;
+            $problem = self::discoveryProblem($url, ($this->fetch)($url), $requiredKey);
+            if ($problem !== null) {
+                $problems[] = $problem;
+            }
+        }
+
+        if ($problems) {
+            return $this->result(
+                'discovery',
+                $label,
+                self::STATUS_FAIL,
+                implode(' ', $problems) . ' The web server must pass /.well-known/oauth-* to OrangeHRM. '
+                . 'See the operator setup in HOSTED-SETUP.md.'
+            );
         }
 
         return $this->result(
             'discovery',
             $label,
-            self::STATUS_FAIL,
-            'An AI assistant will not be able to find this server. It always looks at the start of a '
-            . 'web address, and OrangeHRM is installed under ' . rtrim($basePath, '/') . '. '
-            . 'Ask your IT administrator to set up a web address used only by OrangeHRM.'
+            self::STATUS_PASS,
+            'Both discovery documents answer at the host root.'
         );
+    }
+
+    /**
+     * The scheme, host and port of a URL, without its path.
+     */
+    public static function originOf(string $url): string
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['host'])) {
+            return rtrim($url, '/');
+        }
+        $origin = ($parts['scheme'] ?? 'https') . '://' . $parts['host'];
+        if (isset($parts['port'])) {
+            $origin .= ':' . $parts['port'];
+        }
+        return $origin;
+    }
+
+    /**
+     * Why a discovery document at $url is not usable, or null when it is.
+     *
+     * @param array{status: int, body: string}|null $response
+     */
+    public static function discoveryProblem(string $url, ?array $response, string $requiredKey): ?string
+    {
+        if ($response === null) {
+            return "$url could not be reached.";
+        }
+        if ($response['status'] !== 200) {
+            return "$url returned HTTP {$response['status']}.";
+        }
+        $document = json_decode($response['body'], true);
+        if (!is_array($document) || !isset($document[$requiredKey])) {
+            return "$url did not return a discovery document.";
+        }
+        return null;
+    }
+
+    /**
+     * Fetches a URL with a short timeout. Returns null when the request fails.
+     *
+     * @return array{status: int, body: string}|null
+     */
+    public static function fetchUrl(string $url): ?array
+    {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 10,
+                'follow_location' => 1,
+                'ignore_errors' => true,
+                'header' => "Accept: application/json\r\n",
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $context);
+        if ($body === false) {
+            return null;
+        }
+        $status = 0;
+        foreach ($http_response_header ?? [] as $line) {
+            // The last status line wins, so a redirect's final answer is used.
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $matches)) {
+                $status = (int) $matches[1];
+            }
+        }
+        return ['status' => $status, 'body' => $body];
     }
 
     /**

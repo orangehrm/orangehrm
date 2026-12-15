@@ -71,4 +71,84 @@ class McpHealthCheckTest extends TestCase
     {
         $this->assertTrue(McpHealthCheck::isReady([]));
     }
+
+    private function documentsAt(array $responses): McpHealthCheck
+    {
+        return new McpHealthCheck(null, static function (string $url) use ($responses): ?array {
+            return $responses[$url] ?? null;
+        });
+    }
+
+    private function goodDocuments(string $origin): array
+    {
+        return [
+            $origin . '/.well-known/oauth-protected-resource' => [
+                'status' => 200,
+                'body' => json_encode(['resource' => $origin . '/api/mcp']),
+            ],
+            $origin . '/.well-known/oauth-authorization-server' => [
+                'status' => 200,
+                'body' => json_encode(['authorization_endpoint' => $origin . '/oauth2/authorize']),
+            ],
+        ];
+    }
+
+    public function testDiscoveryPassesWhenBothDocumentsAnswer(): void
+    {
+        $check = $this->documentsAt($this->goodDocuments('https://hr.example.com'));
+        $result = $check->checkDiscoveryAtHostRoot('https://hr.example.com/orangehrm/web/index.php/api/mcp');
+
+        $this->assertSame('pass', $result['status']);
+    }
+
+    public function testDiscoveryFailsAndNamesTheDocumentThatIsMissing(): void
+    {
+        $responses = $this->goodDocuments('https://hr.example.com');
+        unset($responses['https://hr.example.com/.well-known/oauth-protected-resource']);
+        $result = $this->documentsAt($responses)
+            ->checkDiscoveryAtHostRoot('https://hr.example.com/api/mcp');
+
+        $this->assertSame('fail', $result['status']);
+        $this->assertStringContainsString('https://hr.example.com/.well-known/oauth-protected-resource', $result['message']);
+        $this->assertStringContainsString('could not be reached', $result['message']);
+    }
+
+    public function testDiscoveryRejectsAnHtmlPageThatIsNotADocument(): void
+    {
+        $responses = $this->goodDocuments('https://hr.example.com');
+        $responses['https://hr.example.com/.well-known/oauth-authorization-server'] = [
+            'status' => 200,
+            'body' => '<html>Welcome</html>',
+        ];
+        $result = $this->documentsAt($responses)->checkDiscoveryAtHostRoot('https://hr.example.com');
+
+        $this->assertSame('fail', $result['status']);
+        $this->assertStringContainsString('did not return a discovery document', $result['message']);
+    }
+
+    public function testDiscoveryReportsTheStatusCode(): void
+    {
+        $responses = $this->goodDocuments('https://hr.example.com');
+        $responses['https://hr.example.com/.well-known/oauth-protected-resource']['status'] = 404;
+        $result = $this->documentsAt($responses)->checkDiscoveryAtHostRoot('https://hr.example.com');
+
+        $this->assertSame('fail', $result['status']);
+        $this->assertStringContainsString('returned HTTP 404', $result['message']);
+    }
+
+    public function testDiscoverySkipsWithoutAUrl(): void
+    {
+        $result = $this->documentsAt([])->checkDiscoveryAtHostRoot('localhost');
+
+        $this->assertSame('skip', $result['status']);
+    }
+
+    public function testOriginKeepsThePortAndDropsThePath(): void
+    {
+        $this->assertSame(
+            'https://hr.example.com:8443',
+            McpHealthCheck::originOf('https://hr.example.com:8443/orangehrm/web/index.php/api/mcp')
+        );
+        $this->assertSame('http://localhost', McpHealthCheck::originOf('http://localhost/x'));
+    }
 }

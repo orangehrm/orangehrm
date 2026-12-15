@@ -63,16 +63,7 @@ class McpDoctorCommand extends Command
     {
         $host = (string) $input->getOption('host');
 
-        // Only derivable when the operator passed a URL rather than a bare
-        // host: without one there is nothing to say where the application is
-        // mounted, and guessing would be worse than skipping.
-        $basePath = null;
-        if (strpos($host, '://') !== false) {
-            $path = parse_url($host, PHP_URL_PATH);
-            $basePath = is_string($path) ? preg_replace('#/api/mcp/?$#', '', $path) : '';
-        }
-
-        $results = $this->createHealthCheck()->all($host, $basePath);
+        $results = $this->createHealthCheck()->all($host);
 
         $io = $this->getIO();
         $io->title('mcp:doctor');

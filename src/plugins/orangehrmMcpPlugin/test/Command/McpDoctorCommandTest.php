@@ -88,14 +88,19 @@ class McpDoctorCommandTest extends KernelTestCase
         ]);
 
         $available = $opts['tool_descriptions'] ?? true;
-        $command = new class ($available) extends McpDoctorCommand {
+        $discovery = $opts['discovery'] ?? 'ok';
+        $command = new class ($available, $this->fakeDiscovery($discovery)) extends McpDoctorCommand {
             /** @var bool */
             private $toolDescriptionsAvailable;
 
-            public function __construct(bool $toolDescriptionsAvailable)
+            /** @var callable */
+            private $fetch;
+
+            public function __construct(bool $toolDescriptionsAvailable, callable $fetch)
             {
                 parent::__construct();
                 $this->toolDescriptionsAvailable = $toolDescriptionsAvailable;
+                $this->fetch = $fetch;
             }
 
             protected function createHealthCheck(): McpHealthCheck
@@ -120,10 +125,27 @@ class McpDoctorCommandTest extends KernelTestCase
                     {
                         return $this->available ? 490 : 0;
                     }
-                });
+                }, $this->fetch);
             }
         };
         return new CommandTester($command);
+    }
+
+    /**
+     * Stands in for the network. 'ok' answers both discovery documents at any
+     * origin, 'missing' answers 404 for every URL.
+     */
+    private function fakeDiscovery(string $mode): callable
+    {
+        return static function (string $url) use ($mode): ?array {
+            if ($mode === 'missing') {
+                return ['status' => 404, 'body' => '<html>Not Found</html>'];
+            }
+            $body = strpos($url, 'oauth-protected-resource') !== false
+                ? ['resource' => 'https://example.test/api/mcp']
+                : ['authorization_endpoint' => 'https://example.test/oauth2/authorize'];
+            return ['status' => 200, 'body' => json_encode($body)];
+        };
     }
 
     public function testAllPassExitsZero(): void
@@ -226,21 +248,33 @@ class McpDoctorCommandTest extends KernelTestCase
     }
 
     /**
-     * An MCP client drops the path when it builds the discovery URL, so an
-     * instance served from a subpath advertises endpoints nobody can reach.
-     * The only symptom otherwise is a client that will not connect, with
-     * nothing to say why.
+     * An assistant reads the discovery documents from the host root. When the
+     * web server does not serve them there, the doctor must say which URL failed.
      */
-    public function testFailsWhenTheInstanceIsServedFromASubpath(): void
+    public function testFailsWhenTheDiscoveryDocumentsAreNotServed(): void
     {
-        $command = $this->buildCommand();
+        $command = $this->buildCommand(['discovery' => 'missing']);
         $command->execute(['--host' => 'https://hr.example.com/orangehrm/web/index.php/api/mcp']);
 
         $output = $command->getDisplay();
         $this->assertStringContainsString('[FAIL]', $output);
         $this->assertStringContainsString('Assistants can find this server', $output);
-        $this->assertStringContainsString('/orangehrm/web/index.php', $output);
+        $this->assertStringContainsString('https://hr.example.com/.well-known/oauth-protected-resource', $output);
+        $this->assertStringContainsString('returned HTTP 404', $output);
         $this->assertSame(1, $command->getStatusCode());
+    }
+
+    /**
+     * A subpath install is fine when the web server serves the documents at the
+     * root: the check tests what an assistant sees, not where OrangeHRM lives.
+     */
+    public function testPassesForASubpathInstanceWhenTheDocumentsAreAtTheRoot(): void
+    {
+        $command = $this->buildCommand();
+        $command->execute(['--host' => 'https://hr.example.com/orangehrm/web/index.php/api/mcp']);
+
+        $this->assertStringContainsString('5 passed, 0 failed, 0 skipped', $command->getDisplay());
+        $this->assertSame(0, $command->getStatusCode());
     }
 
     public function testPassesWhenTheInstanceOwnsTheHostRoot(): void
