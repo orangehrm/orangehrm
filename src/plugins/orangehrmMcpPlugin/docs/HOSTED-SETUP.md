@@ -77,6 +77,9 @@ token with full REST access. The consent screen shows the refusal as `invalid_sc
 Register only the assistants you use. A client you do not need is a route you do not
 need.
 
+Only enabled clients with this flag can use the assistant surface. A client without it
+is refused there, even if it asks for `mcp:read`.
+
 The mobile app's client cannot be used with this server, whatever you do: its tokens are
 always refused here.
 
@@ -134,7 +137,7 @@ It prints five checks:
 | Check | Passes when |
 |---|---|
 | MCP enabled | the module is on and the master switch is on |
-| Assistant client registered | at least one enabled client other than the mobile app exists |
+| Assistant client registered | at least one enabled client flagged as an AI assistant exists |
 | Discovery at host root | the three discovery documents answer at the host root |
 | Secure connection | the host is HTTPS, or localhost |
 | Tool descriptions available | `build/orangehrm-v2.json` exists and describes operations |
