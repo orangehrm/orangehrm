@@ -194,7 +194,7 @@ fails. Without `--callback-port` it picks a random port that cannot match.
 
 The client opens a browser at the OrangeHRM sign-in. The person signs in as themselves,
 then sees the consent screen. The screen lists what the assistant asks for. Approving
-it issues a read-only token.
+it issues a token that works on the MCP endpoint only: the REST API refuses it.
 
 The consent screen was written before scopes existed, so its wording is generic. Its
 behaviour is correct: an assistant client that does not ask for `mcp:read` is refused
@@ -236,7 +236,8 @@ employee's leave. The answer must match what the web UI shows that person. This 
 main test that the permissions hold in practice.
 
 Then ask it to create something, such as a leave request. The write must be refused:
-the assistant cannot create data, and a read-only token is refused any write.
+the assistant cannot create data. Its token is also refused on the REST API directly,
+for reads as well as writes.
 
 ## 8. Monitor
 
