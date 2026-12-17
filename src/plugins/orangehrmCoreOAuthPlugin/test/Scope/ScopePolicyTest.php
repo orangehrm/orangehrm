@@ -120,4 +120,25 @@ class ScopePolicyTest extends TestCase
     {
         $this->assertFalse(ScopePolicy::refusesClient(false, []));
     }
+
+    /**
+     * Only an AI-assistant client may ask for mcp:read. Any other client is
+     * refused before consent, so it never holds a token for it (OHRM5X-2698).
+     */
+    public function testAnOrdinaryClientMayNotAskForMcpRead(): void
+    {
+        $this->assertTrue(ScopePolicy::refusesClient(false, [ScopePolicy::MCP_READ]));
+    }
+
+    /**
+     * The same question when a token is issued: the flag may have been turned
+     * off after the code or the refresh token was given out.
+     */
+    public function testMcpReadIsWithheldFromAnOrdinaryClient(): void
+    {
+        $this->assertTrue(ScopePolicy::withholdsMcp(false, [ScopePolicy::MCP_READ]));
+        $this->assertFalse(ScopePolicy::withholdsMcp(false, []));
+        $this->assertFalse(ScopePolicy::withholdsMcp(true, [ScopePolicy::MCP_READ]));
+        $this->assertFalse(ScopePolicy::withholdsMcp(true, []));
+    }
 }

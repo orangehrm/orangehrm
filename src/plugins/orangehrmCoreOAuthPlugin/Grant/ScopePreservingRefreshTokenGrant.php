@@ -20,8 +20,10 @@
 namespace OrangeHRM\OAuth\Grant;
 
 use DateInterval;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Grant\RefreshTokenGrant;
 use League\OAuth2\Server\ResponseTypes\ResponseTypeInterface;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
 use Psr\Http\Message\ServerRequestInterface;
 
@@ -33,6 +35,9 @@ use Psr\Http\Message\ServerRequestInterface;
  * so a read-only token could otherwise be refreshed into an unrestricted one.
  * Here the requested scope is replaced with the original one whenever it would
  * drop mcp:read, and the library then applies its usual checks to that list.
+ *
+ * A second rule: mcp:read is refreshed for AI-assistant clients only, so turning
+ * the flag off ends the client's read-only tokens at their next refresh.
  */
 class ScopePreservingRefreshTokenGrant extends RefreshTokenGrant
 {
@@ -54,6 +59,11 @@ class ScopePreservingRefreshTokenGrant extends RefreshTokenGrant
         );
         $requestedScopes = $requested === '' ? [] : explode(' ', $requested);
         $kept = ScopePolicy::preserveOnRefresh($oldRefreshToken['scopes'], $requestedScopes);
+
+        $mcpAssistant = $client instanceof ClientEntity && $client->isMcpAssistant();
+        if (ScopePolicy::withholdsMcp($mcpAssistant, $kept)) {
+            throw OAuthServerException::invalidScope(ScopePolicy::MCP_READ);
+        }
 
         if ($kept !== $requestedScopes) {
             $body = (array) $request->getParsedBody();

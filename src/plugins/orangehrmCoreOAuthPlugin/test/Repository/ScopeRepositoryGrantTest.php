@@ -19,7 +19,8 @@
 
 namespace OrangeHRM\Tests\OAuth\Repository;
 
-use League\OAuth2\Server\Entities\ClientEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
 use OrangeHRM\OAuth\Repository\ScopeRepository;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
@@ -50,7 +51,7 @@ class ScopeRepositoryGrantTest extends TestCase
      */
     public function testFinalizeGrantsOnlyTheKnownScopes(): void
     {
-        $client = $this->getMockBuilder(ClientEntityInterface::class)->getMock();
+        $client = $this->client(true);
 
         $granted = (new ScopeRepository())->finalizeScopes(
             [new ScopeEntity(ScopePolicy::MCP_READ), new ScopeEntity('admin:everything')],
@@ -64,5 +65,38 @@ class ScopeRepositoryGrantTest extends TestCase
             },
             $granted
         ));
+    }
+
+    /**
+     * A client whose AI-assistant flag is off gets no mcp:read token, even with
+     * a code issued while the flag was still on (OHRM5X-2698).
+     */
+    public function testFinalizeRefusesMcpReadForAnOrdinaryClient(): void
+    {
+        try {
+            (new ScopeRepository())->finalizeScopes(
+                [new ScopeEntity(ScopePolicy::MCP_READ)],
+                'authorization_code',
+                $this->client(false)
+            );
+            $this->fail('mcp:read was granted to a client that is not an AI assistant');
+        } catch (OAuthServerException $e) {
+            $this->assertSame('invalid_scope', $e->getErrorType());
+        }
+    }
+
+    public function testFinalizeLeavesAnOrdinaryClientWithoutScopesAlone(): void
+    {
+        $this->assertSame(
+            [],
+            (new ScopeRepository())->finalizeScopes([], 'authorization_code', $this->client(false))
+        );
+    }
+
+    private function client(bool $mcpAssistant): ClientEntity
+    {
+        $client = new ClientEntity(1, 'test_client', 'https://example.org/callback', false, 'Test client');
+        $client->setMcpAssistant($mcpAssistant);
+        return $client;
     }
 }

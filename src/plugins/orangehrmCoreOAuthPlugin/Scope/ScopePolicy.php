@@ -82,14 +82,27 @@ final class ScopePolicy
     }
 
     /**
-     * An AI-assistant client must ask for mcp:read, or it would receive a token
-     * that works on the whole REST API with no restriction (R-27).
+     * The flag and the scope go together at the authorize step. An AI-assistant
+     * client must ask for mcp:read, or it would receive a token that works on the
+     * whole REST API with no restriction (R-27). Any other client must not ask for
+     * it: the MCP endpoint would refuse the token, so consent is never offered.
      *
      * @param string[] $requestedScopes
      */
     public static function refusesClient(bool $mcpAssistant, array $requestedScopes): bool
     {
-        return $mcpAssistant && !self::grantsMcp($requestedScopes);
+        return $mcpAssistant !== self::grantsMcp($requestedScopes);
+    }
+
+    /**
+     * Asked again when a token is issued, because the flag may have been turned
+     * off since the client was given its code or its refresh token.
+     *
+     * @param string[] $scopes the scopes the new token would carry
+     */
+    public static function withholdsMcp(bool $mcpAssistant, array $scopes): bool
+    {
+        return !$mcpAssistant && self::grantsMcp($scopes);
     }
 
     /**

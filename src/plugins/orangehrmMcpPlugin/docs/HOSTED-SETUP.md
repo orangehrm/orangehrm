@@ -102,7 +102,9 @@ Register only the assistants you use. A client you do not need is a route you do
 need.
 
 Only enabled clients with this flag can use the assistant surface. A client without it
-is refused there, even if it asks for `mcp:read`.
+cannot ask for `mcp:read` at all: the consent screen refuses the request as
+`invalid_scope`, and no code or token is issued. If you turn the flag off later, the
+client's read-only tokens stop at their next refresh.
 
 The mobile app's client cannot be used with this server, whatever you do: its tokens are
 always refused here.
@@ -168,8 +170,10 @@ them, remove the connector and add it again.
 
 - **Not detected:** the discovery documents do not answer. Run `mcp:doctor` with the MCP
   server URL and fix the discovery check (section 2).
-- **The consent screen says `invalid_scope`:** the assistant did not ask for `mcp:read`,
-  and the client is flagged as an AI assistant. This path has not been tested end to end,
+- **The consent screen says `invalid_scope`:** the flag and the scope do not match.
+  Either the client is flagged as an AI assistant and the assistant did not ask for
+  `mcp:read`, or the assistant asked for `mcp:read` and the client is not flagged (turn
+  on **AI assistant** for it, section 3). The first case has not been tested end to end,
   so confirm with Anthropic that claude.ai requests `mcp:read` before you rely on it.
   Until then, the connection may fail here.
 - **Redirect mismatch:** the OAuth client's redirect URI must be exactly

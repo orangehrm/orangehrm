@@ -21,7 +21,9 @@ namespace OrangeHRM\OAuth\Repository;
 
 use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
 
@@ -39,6 +41,12 @@ class ScopeRepository implements ScopeRepositoryInterface
      * Grants only the scopes the server knows. A scope that was not requested is
      * not added, so a client that asks for nothing receives a token with none,
      * which keeps its access as it was.
+     *
+     * mcp:read is granted to AI-assistant clients only. The authorize step refuses
+     * the request first; this covers a client whose flag was turned off after its
+     * code was issued.
+     *
+     * @throws OAuthServerException when a client that is not an AI assistant would get mcp:read
      */
     public function finalizeScopes(
         array $scopes,
@@ -46,11 +54,24 @@ class ScopeRepository implements ScopeRepositoryInterface
         ClientEntityInterface $clientEntity,
         $userIdentifier = null
     ): array {
-        return array_values(array_filter(
+        $granted = array_values(array_filter(
             $scopes,
             static function (ScopeEntityInterface $scope): bool {
                 return in_array($scope->getIdentifier(), ScopePolicy::known(), true);
             }
         ));
+
+        $identifiers = array_map(
+            static function (ScopeEntityInterface $scope): string {
+                return $scope->getIdentifier();
+            },
+            $granted
+        );
+        $mcpAssistant = $clientEntity instanceof ClientEntity && $clientEntity->isMcpAssistant();
+        if (ScopePolicy::withholdsMcp($mcpAssistant, $identifiers)) {
+            throw OAuthServerException::invalidScope(ScopePolicy::MCP_READ);
+        }
+
+        return $granted;
     }
 }
