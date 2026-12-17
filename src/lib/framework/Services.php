@@ -497,6 +497,12 @@ final class Services
      */
     public const OAUTH_SERVICE = 'oauth.oauth_service';
 
+    /**
+     * Registered by the plugin that owns a guarded scope.
+     * @see \OrangeHRM\OAuth\Scope\ScopeGatekeeperInterface
+     */
+    public const OAUTH_SCOPE_GATEKEEPER = 'oauth.scope_gatekeeper';
+
     ///////////////////////////////////////////////////////////////
     /// OpenId Authentication plugin services
     ///////////////////////////////////////////////////////////////

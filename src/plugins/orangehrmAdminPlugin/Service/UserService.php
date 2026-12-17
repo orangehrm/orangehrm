@@ -28,6 +28,7 @@ use OrangeHRM\Core\Utility\PasswordHash;
 use OrangeHRM\Entity\Employee;
 use OrangeHRM\Entity\User;
 use OrangeHRM\Entity\UserRole;
+use OrangeHRM\OAuth\Dao\OAuthTokenDao;
 
 class UserService
 {
@@ -38,6 +39,7 @@ class UserService
 
     private UserDao $userDao;
     private PasswordHash $passwordHasher;
+    private ?OAuthTokenDao $oauthTokenDao = null;
 
     /**
      * @return UserDao
@@ -77,10 +79,42 @@ class UserService
      */
     public function saveSystemUser(User $user): ?User
     {
+        return $this->saveUser($user, true);
+    }
+
+    /**
+     * @return OAuthTokenDao
+     */
+    public function getOAuthTokenDao(): OAuthTokenDao
+    {
+        return $this->oauthTokenDao ??= new OAuthTokenDao();
+    }
+
+    /**
+     * @param OAuthTokenDao $oauthTokenDao
+     */
+    public function setOAuthTokenDao(OAuthTokenDao $oauthTokenDao): void
+    {
+        $this->oauthTokenDao = $oauthTokenDao;
+    }
+
+    /**
+     * Saves the user and ends the OAuth tokens that should not outlive the
+     * change: a new password, a disabled account or a deleted one. A token is
+     * a way of acting as the user without the password, so it has to go when
+     * the password does.
+     *
+     * @param bool $passwordChangeRevokes false when the password is only being
+     *                                    stored again under a newer hash
+     */
+    private function saveUser(User $user, bool $passwordChangeRevokes): ?User
+    {
         if ((Config::PRODUCT_MODE === Config::MODE_DEMO && is_null($user->getCreatedBy()))) {
             return $user;
         }
-        if (!is_null($user->getDecorator()->getNonHashedPassword())) {
+        $passwordChanged = !is_null($user->getDecorator()->getNonHashedPassword());
+        $isNew = $this->isNewUser($user);
+        if ($passwordChanged) {
             $user->setUserPassword(
                 $user->getDecorator()->getNonHashedPassword() !==  "" ?
                     $this->hashPassword($user->getDecorator()->getNonHashedPassword()) :
@@ -89,7 +123,28 @@ class UserService
             $user->getDecorator()->setNonHashedPassword(null);
         }
 
-        return $this->geUserDao()->saveSystemUser($user);
+        $saved = $this->geUserDao()->saveSystemUser($user);
+
+        if (
+            !$isNew
+            && (($passwordChanged && $passwordChangeRevokes) || !$saved->getStatus() || $saved->isDeleted())
+        ) {
+            $this->getOAuthTokenDao()->revokeTokensOfUsers([$saved->getId()]);
+        }
+
+        return $saved;
+    }
+
+    /**
+     * A user that has never been saved has no id yet, and no tokens either.
+     */
+    private function isNewUser(User $user): bool
+    {
+        try {
+            return $user->getId() <= 0;
+        } catch (\Error $e) {
+            return true;
+        }
     }
 
     /**
@@ -109,7 +164,9 @@ class UserService
      */
     public function deleteSystemUsers(array $deletedIds): int
     {
-        return $this->geUserDao()->deleteSystemUsers($deletedIds);
+        $deleted = $this->geUserDao()->deleteSystemUsers($deletedIds);
+        $this->getOAuthTokenDao()->revokeTokensOfUsers($deletedIds);
+        return $deleted;
     }
 
     /**
@@ -205,7 +262,9 @@ class UserService
             } elseif ($this->checkForOldHash($credentials->getPassword(), $hash)) {
                 // password matches, but in old format. Need to update hash
                 $user->getDecorator()->setNonHashedPassword($credentials->getPassword());
-                return $this->saveSystemUser($user);
+                // The same password under a newer hash: nothing was changed,
+                // so the user's tokens stay.
+                return $this->saveUser($user, false);
             }
         }
 

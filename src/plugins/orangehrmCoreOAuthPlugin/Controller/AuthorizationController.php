@@ -34,6 +34,7 @@ use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Services;
 use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\OAuth\Service\TokenGrantGuard;
 use OrangeHRM\OAuth\Traits\ConsentGuardTrait;
 use OrangeHRM\OAuth\Traits\OAuthServerTrait;
 use OrangeHRM\OAuth\Traits\PsrHttpFactoryHelperTrait;
@@ -115,6 +116,16 @@ class AuthorizationController extends AbstractVueController implements PublicCon
             );
             if (ScopePolicy::refusesClient($authRequest->getClient()->isMcpAssistant(), $requested)) {
                 $component->addProp(new Prop('error-type', Prop::TYPE_STRING, 'invalid_scope'));
+            } elseif (
+                // Asked before consent is offered: a person the feature turns
+                // away must not be shown a form that looks like a grant.
+                (new TokenGrantGuard())->refusesScopes(
+                    $this->getAuthUser()->getUserId(),
+                    $this->getAuthUser()->getUserRoleId(),
+                    $requested
+                )
+            ) {
+                $component->addProp(new Prop('error-type', Prop::TYPE_STRING, 'access_denied'));
             }
         }
         if ($authRequest !== null) {

@@ -1,0 +1,2 @@
+OAuthClient:
+  - { "id": 1,"name": "Assistant","client_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90","redirect_uri": "https://assistant.example.com/callback","is_confidential": 0,"is_mcp_assistant": 1,"enabled": 1 }

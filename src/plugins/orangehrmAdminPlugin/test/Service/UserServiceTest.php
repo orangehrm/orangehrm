@@ -29,6 +29,7 @@ use OrangeHRM\Core\Utility\PasswordHash;
 use OrangeHRM\Entity\User;
 use OrangeHRM\Entity\UserRole;
 use OrangeHRM\Framework\Services;
+use OrangeHRM\OAuth\Dao\OAuthTokenDao;
 use OrangeHRM\Tests\Util\KernelTestCase;
 
 /**
@@ -329,7 +330,13 @@ class UserServiceTest extends KernelTestCase
             ->method('saveSystemUser')
             ->will($this->returnArgument(0));
 
+        // Storing the same password under a newer hash is not a password
+        // change, so signing in must not end the user's OAuth tokens.
+        $tokenDao = $this->getMockBuilder(OAuthTokenDao::class)->getMock();
+        $tokenDao->expects($this->never())->method('revokeTokensOfUsers');
+
         $this->systemUserService->setUserDao($mockDao);
+        $this->systemUserService->setOAuthTokenDao($tokenDao);
         $result = $this->systemUserService->getCredentials($credentials);
 
         $this->assertTrue($result instanceof User);
@@ -389,5 +396,84 @@ class UserServiceTest extends KernelTestCase
 
         $this->assertEquals([1], $service->getUndeletableUserIds());
         $this->assertEmpty($service->getUndeletableUserIds());
+    }
+
+    /**
+     * @param User $user the account as it is about to be saved
+     * @param bool $expectRevoked whether saving it must end the user's OAuth tokens
+     */
+    private function assertSavingRevokes(User $user, bool $expectRevoked): void
+    {
+        if (Config::PRODUCT_MODE === Config::MODE_DEMO) {
+            $this->markTestSkipped();
+        }
+        $dao = $this->getMockBuilder(UserDao::class)->getMock();
+        $dao->method('saveSystemUser')->will($this->returnArgument(0));
+        $tokenDao = $this->getMockBuilder(OAuthTokenDao::class)->getMock();
+        $tokenDao->expects($expectRevoked ? $this->once() : $this->never())
+            ->method('revokeTokensOfUsers')
+            ->with([1]);
+
+        $this->systemUserService->setUserDao($dao);
+        $this->systemUserService->setOAuthTokenDao($tokenDao);
+        $this->systemUserService->saveSystemUser($user);
+    }
+
+    private function existingUser(bool $enabled = true): User
+    {
+        $user = new User();
+        $user->setId(1);
+        $user->setUserRole($this->getUserRole());
+        $user->setUserName('admin_user');
+        $user->setStatus($enabled);
+        return $user;
+    }
+
+    /**
+     * A token acts as the user without the password, so it goes when the
+     * password does.
+     */
+    public function testChangingThePasswordRevokesTheUsersOAuthTokens(): void
+    {
+        $user = $this->existingUser();
+        $user->getDecorator()->setNonHashedPassword('y28#$!!');
+
+        $this->assertSavingRevokes($user, true);
+    }
+
+    public function testDisablingTheUserRevokesTheirOAuthTokens(): void
+    {
+        $this->assertSavingRevokes($this->existingUser(false), true);
+    }
+
+    public function testAnOrdinaryEditKeepsTheUsersOAuthTokens(): void
+    {
+        $this->assertSavingRevokes($this->existingUser(), false);
+    }
+
+    /**
+     * A user being created has no tokens, and no id to look them up by.
+     */
+    public function testCreatingAUserRevokesNothing(): void
+    {
+        $user = new User();
+        $user->setUserRole($this->getUserRole());
+        $user->setUserName('new_user');
+        $user->getDecorator()->setNonHashedPassword('y28#$!!');
+
+        $this->assertSavingRevokes($user, false);
+    }
+
+    public function testDeletingUsersRevokesTheirOAuthTokens(): void
+    {
+        $dao = $this->getMockBuilder(UserDao::class)->getMock();
+        $dao->method('deleteSystemUsers')->willReturn(2);
+        $tokenDao = $this->getMockBuilder(OAuthTokenDao::class)->getMock();
+        $tokenDao->expects($this->once())->method('revokeTokensOfUsers')->with([4, 5]);
+
+        $this->systemUserService->setUserDao($dao);
+        $this->systemUserService->setOAuthTokenDao($tokenDao);
+
+        $this->assertSame(2, $this->systemUserService->deleteSystemUsers([4, 5]));
     }
 }

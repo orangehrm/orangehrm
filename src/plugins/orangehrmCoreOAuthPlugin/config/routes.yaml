@@ -45,3 +45,8 @@ auth_oauth2_token:
   path: /oauth2/token
   controller: OrangeHRM\OAuth\Controller\OAuth2\TokenController::handle
   methods: [ POST ]
+
+auth_oauth2_revoke:
+  path: /oauth2/revoke
+  controller: OrangeHRM\OAuth\Controller\OAuth2\RevokeController::handle
+  methods: [ POST ]

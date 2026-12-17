@@ -24,6 +24,7 @@ use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
 use OrangeHRM\OAuth\Repository\ScopeRepository;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\OAuth\Service\TokenGrantGuard;
 use OrangeHRM\Tests\Util\TestCase;
 
 /**
@@ -90,6 +91,30 @@ class ScopeRepositoryGrantTest extends TestCase
         $this->assertSame(
             [],
             (new ScopeRepository())->finalizeScopes([], 'authorization_code', $this->client(false))
+        );
+    }
+
+    /**
+     * At code exchange the person is known, so the guard is asked about them
+     * with the scopes the token would carry. Its refusal stops the token.
+     */
+    public function testFinalizeAsksTheGuardAboutThePerson(): void
+    {
+        $guard = $this->getMockBuilder(TokenGrantGuard::class)->getMock();
+        $guard->expects($this->once())
+            ->method('assertMayReceive')
+            ->with(9, [ScopePolicy::MCP_READ])
+            ->willThrowException(OAuthServerException::accessDenied());
+
+        $repository = new ScopeRepository();
+        $repository->setGrantGuard($guard);
+
+        $this->expectException(OAuthServerException::class);
+        $repository->finalizeScopes(
+            [new ScopeEntity(ScopePolicy::MCP_READ)],
+            'authorization_code',
+            $this->client(true),
+            9
         );
     }
 

@@ -26,9 +26,17 @@ use League\OAuth2\Server\Repositories\ScopeRepositoryInterface;
 use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\OAuth\Service\TokenGrantGuard;
 
 class ScopeRepository implements ScopeRepositoryInterface
 {
+    private ?TokenGrantGuard $grantGuard = null;
+
+    public function setGrantGuard(TokenGrantGuard $grantGuard): void
+    {
+        $this->grantGuard = $grantGuard;
+    }
+
     public function getScopeEntityByIdentifier($identifier): ?ScopeEntityInterface
     {
         if (!in_array($identifier, ScopePolicy::known(), true)) {
@@ -46,7 +54,10 @@ class ScopeRepository implements ScopeRepositoryInterface
      * the request first; this covers a client whose flag was turned off after its
      * code was issued.
      *
-     * @throws OAuthServerException when a client that is not an AI assistant would get mcp:read
+     * The person is looked at as well: an account disabled since consent gets no
+     * token, and neither does one the feature that owns a scope turns away.
+     *
+     * @throws OAuthServerException when the client or the person may not have the token
      */
     public function finalizeScopes(
         array $scopes,
@@ -70,6 +81,9 @@ class ScopeRepository implements ScopeRepositoryInterface
         $mcpAssistant = $clientEntity instanceof ClientEntity && $clientEntity->isMcpAssistant();
         if (ScopePolicy::withholdsMcp($mcpAssistant, $identifiers)) {
             throw OAuthServerException::invalidScope(ScopePolicy::MCP_READ);
+        }
+        if ($userIdentifier !== null) {
+            ($this->grantGuard ??= new TokenGrantGuard())->assertMayReceive((int) $userIdentifier, $identifiers);
         }
 
         return $granted;

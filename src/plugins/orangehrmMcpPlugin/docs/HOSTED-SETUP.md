@@ -170,6 +170,8 @@ them, remove the connector and add it again.
 
 - **Not detected:** the discovery documents do not answer. Run `mcp:doctor` with the MCP
   server URL and fix the discovery check (section 2).
+- **The consent screen says `access_denied`:** MCP is switched off, or the person's
+  user role is not allowed under MCP Configuration (section 4).
 - **The consent screen says `invalid_scope`:** the flag and the scope do not match.
   Either the client is flagged as an AI assistant and the assistant did not ask for
   `mcp:read`, or the assistant asked for `mcp:read` and the client is not flagged (turn
