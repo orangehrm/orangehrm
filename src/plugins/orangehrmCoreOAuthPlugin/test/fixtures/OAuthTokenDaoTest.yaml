@@ -1,0 +1,28 @@
+UserRole:
+  - { id: 1, name: Admin, display_name: Admin, is_assignable: 1, is_predefined: 1 }
+
+Employee:
+  - { empNumber: 1, firstName: 'Kayla', lastName: 'Abbey', employeeId: '0001' }
+  - { empNumber: 2, firstName: 'Ashley', lastName: 'Abel', employeeId: '0002' }
+
+User:
+  - { id: 7, user_role_id: 1, emp_number: 1, user_name: 'kayla', user_password: 'Kayla' }
+  - { id: 8, user_role_id: 1, emp_number: 2, user_name: 'ashley', user_password: 'Ashley' }
+
+OAuthClient:
+  - { "id": 1,"name": "Assistant","client_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90","redirect_uri": "https://assistant.example.com/callback","is_confidential": 0,"enabled": 1 }
+  - { "id": 2,"name": "Integration","client_id": "0f9e8d7c6b5a41322314a5b6c7d8e9f0","redirect_uri": "https://integration.example.com/callback","is_confidential": 0,"enabled": 1 }
+
+OAuthAuthorizationCode:
+  - { "id": 1,"authorization_code": "code-user7-client1","client_id": 1,"user_id": 7,"redirect_uri": "https://assistant.example.com/callback","expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+  - { "id": 2,"authorization_code": "code-user8-client1","client_id": 1,"user_id": 8,"redirect_uri": "https://assistant.example.com/callback","expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+
+OAuthAccessToken:
+  - { "id": 1,"access_token": "access-user7-client1","client_id": 1,"user_id": 7,"expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+  - { "id": 2,"access_token": "access-user7-client2","client_id": 2,"user_id": 7,"expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+  - { "id": 3,"access_token": "access-user8-client1","client_id": 1,"user_id": 8,"expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+
+OAuthRefreshToken:
+  - { "id": 1,"refresh_token": "refresh-user7-client1","access_token": "access-user7-client1","expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+  - { "id": 2,"refresh_token": "refresh-user7-client2","access_token": "access-user7-client2","expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }
+  - { "id": 3,"refresh_token": "refresh-user8-client1","access_token": "access-user8-client1","expiryDateTime": "2099-01-01 00:00:00","revoked": 0 }

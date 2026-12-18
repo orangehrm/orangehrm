@@ -26,6 +26,7 @@ use OrangeHRM\Core\Traits\Auth\AuthUserTrait;
 use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\Framework\Http\Response;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\Mcp\JsonRpc\Envelope;
 use OrangeHRM\Mcp\JsonRpc\EnvelopeException;
 use OrangeHRM\Mcp\JsonRpc\ErrorCode;
@@ -157,6 +158,13 @@ class McpController extends AbstractController implements PublicControllerInterf
         // Asked on every request, not only when an approved list exists: the
         // policy refuses the mobile app whatever the list says, and an empty
         // list is its own answer rather than a reason to skip the question.
+        // The assistant surface needs a token granted mcp:read. A token without it
+        // is refused whatever client it was issued to (R-27).
+        $scopes = (array) $this->getAuthUser()->getAttribute(ScopePolicy::ATTRIBUTE, []);
+        if (!ScopePolicy::grantsMcp($scopes)) {
+            return $this->insufficientScope($correlationId);
+        }
+
         $clientId = $this->getMcpTokenClientResolver()->resolveClientId();
         if (!$this->getMcpConfigPolicy()->isClientApproved($clientId)) {
             return $this->error(null, ErrorCode::UNAUTHENTICATED, 'This application is not approved for MCP', [
@@ -226,6 +234,27 @@ class McpController extends AbstractController implements PublicControllerInterf
         $response->headers->set('Content-Type', 'application/json');
         $response->headers->set(SessionContext::HEADER, $this->getMcpSessionContext()->getSessionId());
         $response->setContent(Envelope::encodeResult($envelope->getId(), $result));
+        return $response;
+    }
+
+    /**
+     * 403 for a token that lacks the scope the MCP surface requires. The challenge
+     * names the scope, so a client can ask the user to authorise again with it.
+     */
+    private function insufficientScope(string $correlationId): Response
+    {
+        $response = $this->getResponse();
+        $response->setStatusCode(Response::HTTP_FORBIDDEN);
+        $response->headers->set('Content-Type', 'application/json');
+        $response->headers->set(
+            'WWW-Authenticate',
+            sprintf('Bearer realm="OrangeHRM MCP", error="insufficient_scope", scope="%s"', ScopePolicy::MCP_READ)
+        );
+        $response->setContent(Envelope::encodeError(null, ErrorCode::UNAUTHENTICATED, 'Insufficient scope', [
+            'category' => ErrorCode::CATEGORY_AUTHORIZATION,
+            'correlation_id' => $correlationId,
+            'required_scope' => ScopePolicy::MCP_READ,
+        ]));
         return $response;
     }
 

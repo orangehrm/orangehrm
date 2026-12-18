@@ -24,7 +24,6 @@ use OrangeHRM\Entity\OAuthClient;
 use OrangeHRM\Mcp\Tool\Rest\OpenApiLoader;
 use OrangeHRM\Mcp\Traits\Service\McpConfigPolicyTrait;
 use OrangeHRM\Mcp\Traits\Service\ModuleServiceTrait;
-use OrangeHRM\OAuth\Service\OAuthService;
 use Throwable;
 
 /**
@@ -61,9 +60,20 @@ class McpHealthCheck
      * @param OpenApiLoader|null $openApi where the tool descriptions are read
      *                                    from; null reads the release location
      */
-    public function __construct(?OpenApiLoader $openApi = null)
+    /** @var callable(string): ?array */
+    private $fetch;
+
+    private const DISCOVERY_HINT = 'The web server must pass everything after index.php to OrangeHRM, '
+        . 'including paths that begin with a dot (.well-known). See WEB-SERVER-AND-CLIENT-SETUP.md.';
+
+    /**
+     * @param callable(string): ?array|null $fetch Returns ['status' => int, 'body' => string],
+     *                                             or null when the URL cannot be reached.
+     */
+    public function __construct(?OpenApiLoader $openApi = null, ?callable $fetch = null)
     {
         $this->openApi = $openApi;
+        $this->fetch = $fetch ?? [self::class, 'fetchUrl'];
     }
 
     private ?OpenApiLoader $openApi;
@@ -78,17 +88,16 @@ class McpHealthCheck
      * @return array<int,array{name:string,status:string,message:string}>
      */
     /**
-     * @param string $host how this instance is reached, as an origin or a URL
-     * @param string|null $basePath whatever sits between the host and the
-     *                              application, which only a real request
-     *                              knows; null skips the discovery check
+     * @param string $host how this instance is reached: the MCP server URL an
+     *                     administrator gives to the AI client. A bare host
+     *                     name skips the discovery check.
      */
-    public function all(string $host, ?string $basePath = null): array
+    public function all(string $host): array
     {
         return [
             $this->checkEnabled(),
             $this->checkAssistantClientRegistered(),
-            $this->checkDiscoveryAtHostRoot($basePath),
+            $this->checkDiscovery($host),
             $this->checkTls($host),
             $this->checkToolDescriptions($this->openApi),
         ];
@@ -181,53 +190,168 @@ class McpHealthCheck
     }
 
     /**
-     * Whether a client will be able to find this server at all.
+     * Walks the path an assistant takes from the MCP server URL to the sign-in
+     * details, and fails where the assistant would.
      *
-     * An MCP client drops the path when it builds the discovery URL: told the
-     * server is at `https://host/a/b/api/mcp`, it fetches
-     * `https://host/.well-known/oauth-authorization-server`. So an instance
-     * served from a subpath advertises endpoints nobody can reach -- the
-     * authorization request dies before a token is issued, and the only symptom
-     * an administrator sees is a client that will not connect.
-     *
-     * An empty base URL is exactly the condition: the application answers at
-     * the host root, which also means the webserver sends unmatched paths to
-     * the front controller. Anything else -- a subpath, or `/index.php` because
-     * no rewrite is configured -- fails, and both fail for the same reason.
-     *
-     * The remedy is a hostname of its own with the document root set to `web/`.
-     * That is not a workaround for development: two instances cannot share a
-     * hostname, because they cannot both own its well-known paths.
-     *
-     * @param string|null $basePath
-     * @return array<string,string>
+     * The 401 from the MCP endpoint points at the protected-resource document
+     * beside it. That document names the authorization server, and the
+     * assistant then tries a fixed list of places for that server's metadata
+     * (authorizationServerMetadataUrls()). One answering is enough, which is
+     * how a subpath install works with no rule on the host root.
      */
-    public function checkDiscoveryAtHostRoot(?string $basePath): array
+    public function checkDiscovery(string $host): array
     {
         $label = 'Assistants can find this server';
 
-        if ($basePath === null) {
+        if (strpos($host, '://') === false) {
             return $this->result(
                 'discovery',
                 $label,
                 self::STATUS_SKIP,
-                'Only a request knows where this instance is mounted. '
-                . 'Pass the MCP server URL with --host to check it.'
+                'Pass the MCP server URL with --host to check it.'
             );
         }
 
-        if (rtrim($basePath, '/') === '') {
-            return $this->result('discovery', $label, self::STATUS_PASS, '');
+        $resourceUrl = self::appBaseOf($host) . '/.well-known/oauth-protected-resource';
+        $response = ($this->fetch)($resourceUrl);
+        $problem = self::discoveryProblem($resourceUrl, $response, 'authorization_servers');
+        if ($problem !== null) {
+            return $this->result('discovery', $label, self::STATUS_FAIL, $problem . ' ' . self::DISCOVERY_HINT);
+        }
+
+        $servers = json_decode($response['body'], true)['authorization_servers'];
+        $issuer = is_array($servers) && is_string($servers[0] ?? null) ? $servers[0] : '';
+        // OrangeHRM is its own authorization server. Anything else is a
+        // misconfiguration, and not a URL this check should go and fetch.
+        if ($issuer === '' || self::originOf($issuer) !== self::originOf($host)) {
+            return $this->result(
+                'discovery',
+                $label,
+                self::STATUS_FAIL,
+                "$resourceUrl does not name this server as the place to sign in."
+            );
+        }
+
+        $tried = self::authorizationServerMetadataUrls($issuer);
+        foreach ($tried as $url) {
+            if (self::discoveryProblem($url, ($this->fetch)($url), 'authorization_endpoint') === null) {
+                return $this->result('discovery', $label, self::STATUS_PASS, 'The sign-in details answer at ' . $url);
+            }
         }
 
         return $this->result(
             'discovery',
             $label,
             self::STATUS_FAIL,
-            'An AI assistant will not be able to find this server. It always looks at the start of a '
-            . 'web address, and OrangeHRM is installed under ' . rtrim($basePath, '/') . '. '
-            . 'Ask your IT administrator to set up a web address used only by OrangeHRM.'
+            'The sign-in details did not answer at any place an assistant looks: '
+            . implode(', ', $tried) . '. ' . self::DISCOVERY_HINT
         );
+    }
+
+    /**
+     * Where the application answers, from the MCP server URL:
+     * https://host/hr/web/index.php for https://host/hr/web/index.php/api/mcp.
+     */
+    public static function appBaseOf(string $url): string
+    {
+        $path = parse_url($url, PHP_URL_PATH);
+        $path = is_string($path) ? (string) preg_replace('#/api/mcp/?$#', '', $path) : '';
+
+        return self::originOf($url) . rtrim($path, '/');
+    }
+
+    /**
+     * The places a client looks for an authorization server's metadata, in the
+     * order the MCP authorization specification (2025-06-18 onwards) requires.
+     * An issuer with a path gets a third place, under that path, which is the
+     * only one inside an application that is not mounted at the host root.
+     *
+     * @return string[]
+     */
+    public static function authorizationServerMetadataUrls(string $issuer): array
+    {
+        $origin = self::originOf($issuer);
+        $path = parse_url($issuer, PHP_URL_PATH);
+        $path = is_string($path) ? rtrim($path, '/') : '';
+
+        if ($path === '') {
+            return [
+                $origin . '/.well-known/oauth-authorization-server',
+                $origin . '/.well-known/openid-configuration',
+            ];
+        }
+
+        return [
+            $origin . '/.well-known/oauth-authorization-server' . $path,
+            $origin . '/.well-known/openid-configuration' . $path,
+            $origin . $path . '/.well-known/openid-configuration',
+        ];
+    }
+
+    /**
+     * The scheme, host and port of a URL, without its path.
+     */
+    public static function originOf(string $url): string
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || !isset($parts['host'])) {
+            return rtrim($url, '/');
+        }
+        $origin = ($parts['scheme'] ?? 'https') . '://' . $parts['host'];
+        if (isset($parts['port'])) {
+            $origin .= ':' . $parts['port'];
+        }
+        return $origin;
+    }
+
+    /**
+     * Why a discovery document at $url is not usable, or null when it is.
+     *
+     * @param array{status: int, body: string}|null $response
+     */
+    public static function discoveryProblem(string $url, ?array $response, string $requiredKey): ?string
+    {
+        if ($response === null) {
+            return "$url could not be reached.";
+        }
+        if ($response['status'] !== 200) {
+            return "$url returned HTTP {$response['status']}.";
+        }
+        $document = json_decode($response['body'], true);
+        if (!is_array($document) || !isset($document[$requiredKey])) {
+            return "$url did not return a discovery document.";
+        }
+        return null;
+    }
+
+    /**
+     * Fetches a URL with a short timeout. Returns null when the request fails.
+     *
+     * @return array{status: int, body: string}|null
+     */
+    public static function fetchUrl(string $url): ?array
+    {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'timeout' => 10,
+                'follow_location' => 1,
+                'ignore_errors' => true,
+                'header' => "Accept: application/json\r\n",
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $context);
+        if ($body === false) {
+            return null;
+        }
+        $status = 0;
+        foreach ($http_response_header ?? [] as $line) {
+            // The last status line wins, so a redirect's final answer is used.
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $matches)) {
+                $status = (int) $matches[1];
+            }
+        }
+        return ['status' => $status, 'body' => $body];
     }
 
     /**
@@ -251,7 +375,7 @@ class McpHealthCheck
             $enabled = array_filter(
                 $this->getRepository(OAuthClient::class)->findBy(['enabled' => true]),
                 static function (OAuthClient $client): bool {
-                    return $client->getClientId() !== OAuthService::PUBLIC_MOBILE_CLIENT_ID;
+                    return McpConfigPolicy::isAssistantClient($client->getClientId(), $client);
                 }
             );
         } catch (Throwable $e) {

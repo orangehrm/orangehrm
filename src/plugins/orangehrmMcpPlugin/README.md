@@ -118,7 +118,7 @@ without the architect.
 6. **Generic OpenAPI-driven router** exposes every `/api/v2` endpoint as a tool with deterministic names; a YAML overlay fixes descriptions; PHP classes exist only for orchestration tools (identity primitive, propose/confirm pairs, multi-call compositions, `mcp_discover_tools`).
 7. **Safety controls are part of v1:** read-only mode (default on) blocks every write tool; propose/confirm for destructive and bulk writes; per-session and per-user rate limits; synchronous audit write on every call (call fails if the audit row cannot be written); parameters stored as SHA-256 digest plus redacted summary, never raw.
 8. **Three MCP primitives in v1:** tools, resources (`orangehrm://` URIs for master data and per-user data), prompts (HR workflow templates). `resources/subscribe` deferred.
-9. **Discovery must work out of the box** (from POC): RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, `WWW-Authenticate` with `resource_metadata` on 401. Issuer at the host origin, endpoints at the app origin, `X-Forwarded-Proto` / `X-Forwarded-Host` honored, so subpath installs behind a reverse proxy work.
+9. **Discovery must work out of the box** (from POC): RFC 9728 protected-resource metadata, RFC 8414 authorization-server metadata, `WWW-Authenticate` with `resource_metadata` on 401. Issuer and endpoints at the app origin, `X-Forwarded-Proto` / `X-Forwarded-Host` honored, so subpath installs behind a reverse proxy work. _(Changed 2026-12-15: the POC put the issuer at the host origin, which made every subpath install depend on a host-root web-server rule. With the issuer at the app origin a client finds the metadata at `<app>/.well-known/openid-configuration`, inside the application. See §4.14.)_
 10. **Documentation is a deliverable.** Setup guide, "before you enable this" advisory, two client recipes, `mcp:doctor`.
 
 ## 4. Corrections and additions to the plan (found 2026-09-13)
@@ -271,6 +271,21 @@ Three things stand between a working plugin and a self-hoster being able to
 connect. None is a code defect; all three must be solved before a help article
 can promise the feature works.
 
+> **Blocker 1 was removed in code on 2026-12-15.** It followed from advertising the
+> bare host as the issuer, not from the protocol. For an issuer with a path, the MCP
+> authorization specification (2025-06-18 onwards) has clients try two host-root URLs
+> and then `<issuer>/.well-known/openid-configuration`, which is inside the
+> application. `OAuthMetadataController` now advertises the app origin as the issuer
+> and serves that document. Measured with Claude Code 2.1.347 against a subpath
+> install with nothing on the host root: it requested the three URLs in that order
+> and sign-in completed. claude.ai is not yet measured. The text below is kept as the
+> record of the original finding; host-root rules now matter only for clients older
+> than that specification (`docs/WEB-SERVER-AND-CLIENT-SETUP.md`, section 8).
+>
+> A second, separate cause of the same symptom was found the same day: the root
+> `.htaccess` answered 404 for any path containing `/.`, which included
+> `/.well-known/` under the app path on Apache. It now exempts `/.well-known/`.
+
 **1. `.well-known` must be served from the host root.**
 MCP clients strip the path when building the RFC 9728 / RFC 8414 URLs. Measured
 on this subpath install:
@@ -388,6 +403,11 @@ exactly why the POC put the issuer at the host origin (locked decision 9). That
 is correct behaviour. It only fails here because something else already owns
 `https://php74`'s well-known namespace.
 
+_(Superseded 2026-12-15: the issuer is now the app origin, and a client reaches
+the metadata inside the application. A stale document on the host root can still
+capture a client only if it sits at one of the two path-inserted URLs listed in
+§4.14's note, which the stale file here does not.)_
+
 The offending file is `/home/administrator/Documents/OHRM/.well-known/oauth-authorization-server`,
 which is outside this project: `/var/www` is bind-mounted from the parent
 directory shared by every instance on the box.
@@ -471,6 +491,38 @@ other products expose the same control is unknown, so D3 stays open, but it is
 no longer looking necessary for the locked reference client.
 
 ### 4.12 OAuth client registration model — decision D7 (new, 2026-09-14)
+
+> **REVERSED IN PART, 2026-12-18: the two Claude clients now ship in the 5.10
+> migration.** `seedAssistantClients()` inserts them, public and flagged as AI
+> assistants:
+>
+> | Product | `client_id` | Redirect URI |
+> |---|---|---|
+> | claude.ai, Claude Desktop, Cowork | `Orange MCP` | `https://claude.ai/api/mcp/auth_callback` |
+> | Claude Code | `orangehrm_claude_code` | `http://localhost:38080/callback` |
+>
+> What changed the decision, measured on Claude Code 2.1.352:
+>
+> - **A plugin cannot be given a client id by the person.** The `oauth.clientId`
+>   of a plugin's server entry is sent exactly as written. `${user_config.KEY}`
+>   and `${ENV}` are substituted in `url` but not there, so a hand-registered id
+>   never reaches the authorize request and sign-in fails with `invalid_client`.
+>   Every published plugin examined carries a fixed id for this reason.
+> - **The Claude Code callback is ours, not the vendor's.** The port is the
+>   `callbackPort` in the OrangeHRM plugin's `.mcp.json`, so the "vendor changes
+>   it without notice" objection below does not apply to that row. It still
+>   applies to the claude.ai callback, and is answered by the row staying
+>   editable: an administrator corrects it without waiting for a release.
+> - **OrangeHRM Enterprise already ships `Orange MCP`** for claude.ai. The same id
+>   here lets one directory listing serve both editions.
+>
+> What is kept from D7: one row per product, so each can be disabled and audited
+> alone, and no multi-redirect-URI support. Hand registration remains the path for
+> every other product. The id and port are a contract with the plugin repository
+> (`MigrationSchemaTest` guards this side). An instance that ran 5.10 before this
+> date does not have the rows: register them by hand with the values above.
+>
+> The original record follows unchanged.
 
 **DECIDED: one OAuth client row per AI product, registered by hand by the IT
 admin. No change to `orangehrmCoreOAuthPlugin`. Supported products and their

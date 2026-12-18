@@ -21,7 +21,9 @@ namespace OrangeHRM\Mcp\Service;
 
 use OrangeHRM\Core\Traits\Service\ConfigServiceTrait;
 use OrangeHRM\Mcp\Tool\ApiVerb;
+use OrangeHRM\Entity\OAuthClient;
 use OrangeHRM\OAuth\Service\OAuthService;
+use OrangeHRM\OAuth\Traits\OAuthServiceTrait;
 
 /**
  * Who may reach the MCP surface, through which client, and which of the four
@@ -53,6 +55,7 @@ use OrangeHRM\OAuth\Service\OAuthService;
 class McpConfigPolicy
 {
     use ConfigServiceTrait;
+    use OAuthServiceTrait;
 
     public const KEY_ENABLED = 'mcp.config.enabled';
     public const KEY_ALLOWED_ROLE_IDS = 'mcp.config.allowed_role_ids';
@@ -193,7 +196,24 @@ class McpConfigPolicy
      */
     public function isClientApproved(?string $clientId): bool
     {
-        return $clientId !== OAuthService::PUBLIC_MOBILE_CLIENT_ID;
+        if ($clientId === null || $clientId === OAuthService::PUBLIC_MOBILE_CLIENT_ID) {
+            return false;
+        }
+        $client = $this->getOAuthService()->getOAuthClientDao()->getOAuthClientByClientId($clientId);
+        return self::isAssistantClient($clientId, $client);
+    }
+
+    /**
+     * Only an enabled client flagged as an AI assistant may use this surface. The
+     * mobile app is refused whatever its flag says, because its tokens must never
+     * reach an assistant (R-02, token scope).
+     */
+    public static function isAssistantClient(?string $clientId, ?OAuthClient $client): bool
+    {
+        if ($clientId === null || $clientId === OAuthService::PUBLIC_MOBILE_CLIENT_ID) {
+            return false;
+        }
+        return $client !== null && $client->isEnabled() && $client->isMcpAssistant();
     }
 
     public function setEnabled(bool $enabled): void

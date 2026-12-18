@@ -103,8 +103,7 @@
           />
           <oxd-text tag="p" class="orangehrm-input-hint">
             Only needed by clients that cannot discover the endpoint themselves.
-            Clients that can will look for it at the host root instead, which
-            needs a webserver rewrite when OrangeHRM runs under a subpath.
+            Most AI clients find it from the MCP server URL above.
           </oxd-text>
         </oxd-form-row>
 

@@ -62,6 +62,8 @@ class McpDoctorCommandTest extends KernelTestCase
             static function (string $clientId): OAuthClient {
                 $client = new OAuthClient();
                 $client->setClientId($clientId);
+                $client->setEnabled(true);
+                $client->setMcpAssistant(true);
                 return $client;
             },
             $clientIds
@@ -86,14 +88,19 @@ class McpDoctorCommandTest extends KernelTestCase
         ]);
 
         $available = $opts['tool_descriptions'] ?? true;
-        $command = new class ($available) extends McpDoctorCommand {
+        $discovery = $opts['discovery'] ?? 'ok';
+        $command = new class ($available, $this->fakeDiscovery($discovery)) extends McpDoctorCommand {
             /** @var bool */
             private $toolDescriptionsAvailable;
 
-            public function __construct(bool $toolDescriptionsAvailable)
+            /** @var callable */
+            private $fetch;
+
+            public function __construct(bool $toolDescriptionsAvailable, callable $fetch)
             {
                 parent::__construct();
                 $this->toolDescriptionsAvailable = $toolDescriptionsAvailable;
+                $this->fetch = $fetch;
             }
 
             protected function createHealthCheck(): McpHealthCheck
@@ -118,10 +125,38 @@ class McpDoctorCommandTest extends KernelTestCase
                     {
                         return $this->available ? 490 : 0;
                     }
-                });
+                }, $this->fetch);
             }
         };
         return new CommandTester($command);
+    }
+
+    /**
+     * Stands in for the network. 'ok' is an instance that serves its own
+     * discovery documents and nothing else: a URL answers only when it ends in
+     * the document's well-known name, which is never true of the host-root
+     * lookups for an instance mounted on a path. 'missing' answers 404 for
+     * every URL.
+     */
+    private function fakeDiscovery(string $mode): callable
+    {
+        return static function (string $url) use ($mode): ?array {
+            $endsWith = static function (string $suffix) use ($url): bool {
+                return substr($url, -strlen($suffix)) === $suffix;
+            };
+            $app = substr($url, 0, (int) strpos($url, '/.well-known/'));
+
+            if ($mode !== 'missing' && $endsWith('/.well-known/oauth-protected-resource')) {
+                return ['status' => 200, 'body' => json_encode(['authorization_servers' => [$app]])];
+            }
+            if (
+                $mode !== 'missing'
+                && ($endsWith('/.well-known/openid-configuration') || $endsWith('/.well-known/oauth-authorization-server'))
+            ) {
+                return ['status' => 200, 'body' => json_encode(['authorization_endpoint' => $app . '/oauth2/authorize'])];
+            }
+            return ['status' => 404, 'body' => '<html>Not Found</html>'];
+        };
     }
 
     public function testAllPassExitsZero(): void
@@ -224,43 +259,44 @@ class McpDoctorCommandTest extends KernelTestCase
     }
 
     /**
-     * An MCP client drops the path when it builds the discovery URL, so an
-     * instance served from a subpath advertises endpoints nobody can reach.
-     * The only symptom otherwise is a client that will not connect, with
-     * nothing to say why.
+     * When the discovery documents do not answer, the doctor must say which URL failed.
      */
-    public function testFailsWhenTheInstanceIsServedFromASubpath(): void
+    public function testFailsWhenTheDiscoveryDocumentsAreNotServed(): void
     {
-        $command = $this->buildCommand();
+        $command = $this->buildCommand(['discovery' => 'missing']);
         $command->execute(['--host' => 'https://hr.example.com/orangehrm/web/index.php/api/mcp']);
 
         $output = $command->getDisplay();
         $this->assertStringContainsString('[FAIL]', $output);
         $this->assertStringContainsString('Assistants can find this server', $output);
-        $this->assertStringContainsString('/orangehrm/web/index.php', $output);
+        $this->assertStringContainsString(
+            'https://hr.example.com/orangehrm/web/index.php/.well-known/oauth-protected-resource',
+            $output
+        );
+        $this->assertStringContainsString('returned HTTP 404', $output);
         $this->assertSame(1, $command->getStatusCode());
     }
 
-    public function testPassesWhenTheInstanceOwnsTheHostRoot(): void
+    /**
+     * A subpath install needs nothing on the host root: the check follows the
+     * path an assistant takes, which ends inside the application.
+     */
+    public function testPassesForASubpathInstanceWithNothingOnTheHostRoot(): void
     {
         $command = $this->buildCommand();
-        $command->execute(['--host' => 'https://hr.example.com']);
+        $command->execute(['--host' => 'https://hr.example.com/orangehrm/web/index.php/api/mcp']);
 
         $this->assertStringContainsString('5 passed, 0 failed, 0 skipped', $command->getDisplay());
         $this->assertSame(0, $command->getStatusCode());
     }
 
-    /**
-     * The /api/mcp suffix is the URL an administrator actually has to hand --
-     * it is what they paste into the client -- so it must not be mistaken for
-     * a subpath.
-     */
-    public function testTheMcpEndpointSuffixIsNotMistakenForASubpath(): void
+    public function testPassesWhenTheInstanceOwnsTheHostRoot(): void
     {
         $command = $this->buildCommand();
         $command->execute(['--host' => 'https://hr.example.com/api/mcp']);
 
         $this->assertStringContainsString('5 passed, 0 failed, 0 skipped', $command->getDisplay());
+        $this->assertSame(0, $command->getStatusCode());
     }
 
     /**

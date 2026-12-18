@@ -30,6 +30,7 @@ use OrangeHRM\Mcp\Service\McpConfigPolicy;
 use OrangeHRM\Mcp\Service\McpOperatorLogger;
 use OrangeHRM\Mcp\Service\TokenClientResolver;
 use OrangeHRM\Mcp\Session\SessionContext;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\Tests\Util\KernelTestCase;
 
 /**
@@ -43,7 +44,8 @@ class McpControllerTest extends KernelTestCase
         bool $authenticated = false,
         ?int $oauthClientRowId = null,
         ?McpConfigPolicy $policy = null,
-        array $extraServices = []
+        array $extraServices = [],
+        array $tokenScopes = [ScopePolicy::MCP_READ]
     ): McpController {
         $dao = $this->getMockBuilder(ModuleDao::class)->disableOriginalConstructor()->getMock();
         $dao->method('getEnabledModuleNameList')->willReturn($enabledNames);
@@ -57,8 +59,11 @@ class McpControllerTest extends KernelTestCase
         // default here is therefore "logged in through a browser", which is
         // exactly what the MCP endpoint must refuse.
         $authUser->method('getAttribute')->willReturnCallback(
-            static function (string $name) use ($oauthClientRowId) {
-                return $name === AuthUser::OAUTH_CLIENT_ID ? $oauthClientRowId : null;
+            static function (string $name, $default = null) use ($oauthClientRowId, $tokenScopes) {
+                if ($name === ScopePolicy::ATTRIBUTE) {
+                    return $tokenScopes;
+                }
+                return $name === AuthUser::OAUTH_CLIENT_ID ? $oauthClientRowId : $default;
             }
         );
 
@@ -275,7 +280,7 @@ class McpControllerTest extends KernelTestCase
             Services::MCP_SESSION_CONTEXT => $session,
             Services::MCP_DISPATCHER => $dispatcher,
             Services::MCP_OPERATOR_LOGGER => $operatorLogger,
-        ]);
+        ], [ScopePolicy::MCP_READ]);
 
         $controller->handle($this->jsonRequest(json_encode([
             'jsonrpc' => '2.0',
@@ -285,5 +290,22 @@ class McpControllerTest extends KernelTestCase
         ])));
 
         $this->assertSame('orangehrm_assistant', $session->getClientId());
+    }
+
+    /**
+     * A token that was not granted mcp:read cannot use the assistant surface,
+     * even though it is a valid token for this user (R-27).
+     */
+    public function testATokenWithoutMcpReadIsRefusedWithInsufficientScope(): void
+    {
+        $policy = $this->getMockBuilder(McpConfigPolicy::class)->disableOriginalConstructor()->getMock();
+        $policy->method('isEnabled')->willReturn(true);
+        $policy->method('mayConnect')->willReturn(true);
+        $controller = $this->buildControllerWithEnabledList(['mcp', 'admin'], true, 7, $policy, [], []);
+        $response = $controller->handle($this->jsonRequest('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
+
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertStringContainsString('insufficient_scope', (string) $response->headers->get('WWW-Authenticate'));
+        $this->assertStringContainsString('mcp:read', (string) $response->headers->get('WWW-Authenticate'));
     }
 }

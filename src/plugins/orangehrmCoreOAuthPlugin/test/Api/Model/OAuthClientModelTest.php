@@ -38,6 +38,7 @@ class OAuthClientModelTest extends TestCase
             "redirectUri" => "https://www.test.com",
             "enabled" => true,
             "confidential" => true,
+            "mcpAssistant" => false,
         ];
 
 

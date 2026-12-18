@@ -1,0 +1,4 @@
+langStrings:
+  -
+    value: 'AI Assistant (requires the read-only mcp:read scope)'
+    unitId: ai_assistant_client

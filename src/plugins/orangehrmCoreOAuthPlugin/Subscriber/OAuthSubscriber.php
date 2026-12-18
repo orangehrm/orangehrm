@@ -35,6 +35,7 @@ use OrangeHRM\Framework\Http\Response;
 use OrangeHRM\Framework\Http\Session\Session;
 use OrangeHRM\Framework\Services;
 use OrangeHRM\OAuth\Dto\CryptKey;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
 use OrangeHRM\OAuth\Repository\AccessTokenRepository;
 use OrangeHRM\OAuth\Server\BearerTokenValidator;
 use OrangeHRM\OAuth\Traits\PsrHttpFactoryHelperTrait;
@@ -104,6 +105,28 @@ class OAuthSubscriber extends AbstractEventSubscriber
                 // method. A consumer that must not serve tokens minted for
                 // another application has no other way to find out.
                 $this->getAuthUser()->setAttribute(AuthUser::OAUTH_CLIENT_ID, $accessToken->getClientId());
+
+                // An mcp:read token is refused here, before any controller runs,
+                // on every path but the MCP endpoint (R-27). Reads included: the
+                // REST API applies none of the MCP settings, so a token accepted
+                // there would step around all of them.
+                $scopes = $accessToken->getScopes();
+                $this->getAuthUser()->setAttribute(ScopePolicy::ATTRIBUTE, $scopes);
+                $request = $event->getRequest();
+                if (ScopePolicy::refuses($scopes, $request->getPathInfo())) {
+                    $event->setResponse(new Response(
+                        (string) json_encode([
+                            'error' => 'insufficient_scope',
+                            'error_description' => 'This access token is accepted on the MCP endpoint only.',
+                        ]),
+                        403,
+                        [
+                            'Content-Type' => 'application/json',
+                            'WWW-Authenticate' => 'Bearer error="insufficient_scope"',
+                        ]
+                    ));
+                    return;
+                }
             } catch (Throwable $e) {
                 $this->getLogger()->error($e->getMessage(), $e instanceof OAuthServerException ? [$e->getHint()] : []);
                 $this->handleException($event, $e);

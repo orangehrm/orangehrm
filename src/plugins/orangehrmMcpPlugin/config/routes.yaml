@@ -22,6 +22,20 @@ mcp_oauth_authorization_server:
   controller: OrangeHRM\Mcp\Controller\OAuthMetadataController::authorizationServer
   methods: [ GET ]
 
+# The same metadata at the OpenID Connect Discovery location. For an issuer with
+# a path, this is the only discovery URL inside the application, so it is what
+# lets a client sign in without any web-server rule on the host root.
+mcp_openid_configuration:
+  path: /.well-known/openid-configuration
+  controller: OrangeHRM\Mcp\Controller\OAuthMetadataController::openIdConfiguration
+  methods: [ GET ]
+
+# The (empty) key set the OpenID document has to name.
+mcp_oauth_jwks:
+  path: /.well-known/jwks
+  controller: OrangeHRM\Mcp\Controller\OAuthMetadataController::jwks
+  methods: [ GET ]
+
 # Admin screen for the MCP access policy.
 apiv2_mcp_config:
   path: /api/v2/admin/mcp/config

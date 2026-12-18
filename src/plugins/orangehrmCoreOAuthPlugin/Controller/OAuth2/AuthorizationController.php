@@ -25,7 +25,10 @@ use OrangeHRM\Core\Traits\LoggerTrait;
 use OrangeHRM\Core\Traits\UserRoleManagerTrait;
 use OrangeHRM\Framework\Http\Request;
 use OrangeHRM\OAuth\Controller\AuthorizationController as ConsentPageController;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\UserEntity;
+use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\OAuth\Service\TokenGrantGuard;
 use OrangeHRM\OAuth\Traits\ConsentGuardTrait;
 use OrangeHRM\OAuth\Traits\OAuthServerTrait;
 use OrangeHRM\OAuth\Traits\PsrHttpFactoryHelperTrait;
@@ -71,7 +74,8 @@ class AuthorizationController extends AbstractViewController
             $psrRequest = $this->getPsrHttpFactoryHelper()->createPsr7Request($request);
             $authRequest = $server->validateAuthorizationRequest($psrRequest);
 
-            $user = UserEntity::createFromEntity($this->getUserRoleManager()->getUser());
+            $systemUser = $this->getUserRoleManager()->getUser();
+            $user = UserEntity::createFromEntity($systemUser);
             $authRequest->setUser($user);
 
             $authorized = filter_var(
@@ -80,6 +84,36 @@ class AuthorizationController extends AbstractViewController
                 FILTER_NULL_ON_FAILURE
             );
             $authRequest->setAuthorizationApproved($authorized === true);
+
+            $client = $authRequest->getClient();
+            $requested = array_map(
+                static function ($scope): string {
+                    return $scope->getIdentifier();
+                },
+                $authRequest->getScopes()
+            );
+            if (
+                $client instanceof ClientEntity
+                && ScopePolicy::refusesClient($client->isMcpAssistant(), $requested)
+            ) {
+                throw OAuthServerException::invalidScope(
+                    ScopePolicy::MCP_READ,
+                    $authRequest->getRedirectUri()
+                );
+            }
+
+            if (
+                (new TokenGrantGuard())->refusesScopes(
+                    $systemUser->getId(),
+                    $systemUser->getUserRole()->getId(),
+                    $requested
+                )
+            ) {
+                throw OAuthServerException::accessDenied(
+                    'The user may not be granted the requested scope',
+                    $authRequest->getRedirectUri()
+                );
+            }
 
             $psrResponse = $this->getPsrHttpFactoryHelper()->createPsr7Response($this->getResponse());
             $psrResponse = $server->completeAuthorizationRequest($authRequest, $psrResponse);

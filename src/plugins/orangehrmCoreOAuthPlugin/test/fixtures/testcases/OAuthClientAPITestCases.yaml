@@ -10,7 +10,8 @@ GetAll:
         "clientId": "orangehrm_mobile_app",
         "redirectUri": "com.orangehrm.opensource://oauthredirect",
         "enabled": false,
-        "confidential": false
+        "confidential": false,
+        "mcpAssistant": false
       },
       {
         "id": 2,
@@ -18,7 +19,8 @@ GetAll:
         "clientId": "9e8f1e31a5412dfb0f4d9672115368e9",
         "redirectUri": "http://php74/53dev/web/oauth.php",
         "enabled": true,
-        "confidential": false
+        "confidential": false,
+        "mcpAssistant": false
       },
       {
         "id": 4,
@@ -26,7 +28,8 @@ GetAll:
         "clientId": "ce3f4cff68533db80d91f33b58870713",
         "redirectUri": "",
         "enabled": true,
-        "confidential": true
+        "confidential": true,
+        "mcpAssistant": false
       }
     ]
     meta:
@@ -45,7 +48,8 @@ GetAll:
         "clientId": "orangehrm_mobile_app",
         "redirectUri": "com.orangehrm.opensource://oauthredirect",
         "enabled": false,
-        "confidential": false
+        "confidential": false,
+        "mcpAssistant": false
       }
     ]
     meta:
@@ -65,7 +69,8 @@ GetAll:
         "clientId": "ce3f4cff68533db80d91f33b58870713",
         "redirectUri": "",
         "enabled": true,
-        "confidential": true
+        "confidential": true,
+        "mcpAssistant": false
       },
       {
         "id": 2,
@@ -73,7 +78,8 @@ GetAll:
         "clientId": "9e8f1e31a5412dfb0f4d9672115368e9",
         "redirectUri": "http://php74/53dev/web/oauth.php",
         "enabled": true,
-        "confidential": false
+        "confidential": false,
+        "mcpAssistant": false
       },
       {
         "id": 1,
@@ -81,7 +87,8 @@ GetAll:
         "clientId": "orangehrm_mobile_app",
         "redirectUri": "com.orangehrm.opensource://oauthredirect",
         "enabled": false,
-        "confidential": false
+        "confidential": false,
+        "mcpAssistant": false
       }
     ]
     meta:
@@ -104,7 +111,8 @@ Update:
       "clientId": "9e8f1e31a5412dfb0f4d9672115368e9",
       "redirectUri": "https://www.orangehrm.com",
       "enabled": false,
-      "confidential": true
+      "confidential": true,
+      "mcpAssistant": false
     }
     meta: {
       "clientSecret": "L0ywomA6UHprblz4Ou+4MGdNzsi57qEASRz+PrlkkAU=",
@@ -195,7 +203,8 @@ GetOne:
       "clientId": "orangehrm_mobile_app",
       "redirectUri": "com.orangehrm.opensource://oauthredirect",
       "enabled": false,
-      "confidential": false
+      "confidential": false,
+      "mcpAssistant": false
     }
 
   'get non existing client':

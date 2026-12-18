@@ -50,12 +50,10 @@ class McpConfigController extends AbstractVueController
             Metadata::getAppOrigin($request) . Metadata::MCP_RESOURCE_PATH
         ));
 
-        // The URL that actually serves the document, which on a subpath install
-        // is not where RFC 8414 says to look: a compliant client strips the path
-        // and asks the host root, and that only answers if the webserver
-        // rewrites it. Showing the working URL is the useful thing here --
-        // an administrator pastes it into a client that cannot discover the
-        // endpoint itself, and pasting one that 404s helps nobody.
+        // The URL that serves the authorization-server document. A client that
+        // follows the MCP specification finds the same metadata by itself (see
+        // OAuthMetadataController), so this is for an administrator to paste
+        // into a client that cannot.
         $component->addProp(new Prop(
             'oauth-metadata-url',
             Prop::TYPE_STRING,

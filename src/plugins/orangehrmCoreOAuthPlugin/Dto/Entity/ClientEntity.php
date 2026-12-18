@@ -30,6 +30,8 @@ class ClientEntity implements ClientEntityInterface
     private bool $confidential;
     private string $displayName;
 
+    private bool $mcpAssistant = false;
+
     public function __construct(
         int $identifier,
         string $name,
@@ -42,6 +44,16 @@ class ClientEntity implements ClientEntityInterface
         $this->redirectUri = $redirectUri;
         $this->confidential = $confidential;
         $this->displayName = $displayName;
+    }
+
+    public function isMcpAssistant(): bool
+    {
+        return $this->mcpAssistant;
+    }
+
+    public function setMcpAssistant(bool $mcpAssistant): void
+    {
+        $this->mcpAssistant = $mcpAssistant;
     }
 
     /**
@@ -91,12 +103,14 @@ class ClientEntity implements ClientEntityInterface
      */
     public static function createFromEntity(OAuthClient $authClient): self
     {
-        return new self(
+        $client = new self(
             $authClient->getId(),
             $authClient->getClientId(),
             $authClient->getRedirectUri(),
             $authClient->isConfidential(),
             $authClient->getName(),
         );
+        $client->setMcpAssistant($authClient->isMcpAssistant());
+        return $client;
     }
 }
