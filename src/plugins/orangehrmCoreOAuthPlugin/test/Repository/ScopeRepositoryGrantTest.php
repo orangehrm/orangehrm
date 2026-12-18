@@ -19,10 +19,12 @@
 
 namespace OrangeHRM\Tests\OAuth\Repository;
 
-use League\OAuth2\Server\Entities\ClientEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use OrangeHRM\OAuth\Dto\Entity\ClientEntity;
 use OrangeHRM\OAuth\Dto\Entity\ScopeEntity;
 use OrangeHRM\OAuth\Repository\ScopeRepository;
 use OrangeHRM\OAuth\Scope\ScopePolicy;
+use OrangeHRM\OAuth\Service\TokenGrantGuard;
 use OrangeHRM\Tests\Util\TestCase;
 
 /**
@@ -50,7 +52,7 @@ class ScopeRepositoryGrantTest extends TestCase
      */
     public function testFinalizeGrantsOnlyTheKnownScopes(): void
     {
-        $client = $this->getMockBuilder(ClientEntityInterface::class)->getMock();
+        $client = $this->client(true);
 
         $granted = (new ScopeRepository())->finalizeScopes(
             [new ScopeEntity(ScopePolicy::MCP_READ), new ScopeEntity('admin:everything')],
@@ -64,5 +66,62 @@ class ScopeRepositoryGrantTest extends TestCase
             },
             $granted
         ));
+    }
+
+    /**
+     * A client whose AI-assistant flag is off gets no mcp:read token, even with
+     * a code issued while the flag was still on (OHRM5X-2698).
+     */
+    public function testFinalizeRefusesMcpReadForAnOrdinaryClient(): void
+    {
+        try {
+            (new ScopeRepository())->finalizeScopes(
+                [new ScopeEntity(ScopePolicy::MCP_READ)],
+                'authorization_code',
+                $this->client(false)
+            );
+            $this->fail('mcp:read was granted to a client that is not an AI assistant');
+        } catch (OAuthServerException $e) {
+            $this->assertSame('invalid_scope', $e->getErrorType());
+        }
+    }
+
+    public function testFinalizeLeavesAnOrdinaryClientWithoutScopesAlone(): void
+    {
+        $this->assertSame(
+            [],
+            (new ScopeRepository())->finalizeScopes([], 'authorization_code', $this->client(false))
+        );
+    }
+
+    /**
+     * At code exchange the person is known, so the guard is asked about them
+     * with the scopes the token would carry. Its refusal stops the token.
+     */
+    public function testFinalizeAsksTheGuardAboutThePerson(): void
+    {
+        $guard = $this->getMockBuilder(TokenGrantGuard::class)->getMock();
+        $guard->expects($this->once())
+            ->method('assertMayReceive')
+            ->with(9, [ScopePolicy::MCP_READ])
+            ->willThrowException(OAuthServerException::accessDenied());
+
+        $repository = new ScopeRepository();
+        $repository->setGrantGuard($guard);
+
+        $this->expectException(OAuthServerException::class);
+        $repository->finalizeScopes(
+            [new ScopeEntity(ScopePolicy::MCP_READ)],
+            'authorization_code',
+            $this->client(true),
+            9
+        );
+    }
+
+    private function client(bool $mcpAssistant): ClientEntity
+    {
+        $client = new ClientEntity(1, 'test_client', 'https://example.org/callback', false, 'Test client');
+        $client->setMcpAssistant($mcpAssistant);
+        return $client;
     }
 }

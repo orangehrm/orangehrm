@@ -17,11 +17,17 @@ What limits exposure:
 - Reads, creates, updates and deletes are four separate switches, and only Read
   ships on. A write tool is refused unless an administrator turns on both the verb
   and the API it belongs to.
-- An MCP token is also a REST token. It carries the same user's permissions, so it
-  can call the REST API directly. Turning MCP off stops MCP calls, but not REST
-  calls made with the same token. Tokens cannot be revoked one at a time. To cut
-  one off, disable its OAuth client or its user; this takes effect on the next call
-  (see "Cutting off an assistant").
+- Sign-in for an assistant is refused while MCP is switched off, and for a person
+  whose user role is not allowed on this screen: no consent page and no token.
+  The same check runs when a token is refreshed, so switching MCP off or removing
+  a role also stops existing connections from renewing. They have to be
+  authorised again afterwards.
+- An MCP token works on the MCP endpoint only. The REST API refuses it with
+  `403 insufficient_scope`, reads included, so the token cannot step around the
+  settings on this screen. Turning MCP off therefore stops the assistant, though
+  its tokens stay valid until they expire. Tokens cannot be revoked one at a time.
+  To cut one off, disable its OAuth client or its user; this takes effect on the
+  next call (see "Cutting off an assistant").
 - Credentials, authentication configuration, purge and password endpoints are
   excluded in code and cannot be enabled by anyone. Endpoints that exist only to
   serve the web UI -- validation checks, menus, themes -- ship without a row and
@@ -68,16 +74,31 @@ In order of bluntness.
   it again and existing tokens resume, because nothing was destroyed.
 - **Disable the user, or terminate their employee record.** Also takes effect on
   the next request, and covers every application that user has authorised, not
-  just the assistant.
+  just the assistant. The user's tokens are revoked, refresh tokens included, so
+  enabling the account again does not bring the connection back: each application
+  has to be authorised again. Deleting the user does the same.
 - **Delete the OAuth client.** Destroys its tokens outright, through a cascade on
   `ohrm_oauth2_access_token`. Not reversible: every user has to authorise again
   from scratch once you re-register it.
 - **Turn MCP off entirely** with the switch on the MCP Configuration screen. The
-  tokens stay valid for the REST API; only the AI surface closes.
+  AI surface closes, and an assistant's token has nowhere else to go: the REST API
+  refuses it. A token issued to an ordinary client, with no `mcp:read` scope, is
+  not affected and keeps its REST access.
 
-What none of these do yet is revoke a single leaked token while leaving the rest
-alone, and **changing a password does not invalidate existing tokens**. If you
-believe one token specifically has leaked, disable or delete its client.
+Three things end tokens without an administrator:
+
+- **A password change revokes all of that user's tokens**, whoever makes the
+  change: the user, an administrator or a password reset.
+- **An application can hand its own token back** at `/oauth2/revoke` (RFC 7009),
+  which is what an assistant does when a person disconnects it.
+- **A code or a refresh token presented twice ends the grant.** Each is used
+  once, so a second use means a copy exists; every token that application holds
+  for that person is revoked and they have to authorise it again.
+
+What is still missing is a screen: there is no list of the applications a person
+has connected, and no button to revoke one token. Signing out of the web UI does
+not touch tokens. If you believe one token specifically has leaked, disable or
+delete its client, or change the user's password.
 
 ## 1. Requirements
 
@@ -89,6 +110,11 @@ believe one token specifically has leaked, disable or delete its client.
   control: it does not stop a client that sets the header itself.
 
 ## 2. Register an OAuth client
+
+Claude needs none: a fresh 5.10 install ships `Orange MCP` for claude.ai and
+`orangehrm_claude_code` for Claude Code (redirect `http://localhost:38080/callback`).
+See [`HOSTED-SETUP.md`](HOSTED-SETUP.md), section 3. The rest of this section is for
+other products.
 
 One client per AI product. Admin, then Configuration, then Register OAuth Client:
 

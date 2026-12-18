@@ -25,6 +25,7 @@ use OrangeHRM\Framework\Services;
 use OrangeHRM\OAuth\Server\OAuthServer;
 use OrangeHRM\OAuth\Service\PsrHttpFactoryHelper;
 use OrangeHRM\OAuth\Subscriber\OAuthSubscriber;
+use OrangeHRM\OAuth\Subscriber\TokenRevocationSubscriber;
 use OrangeHRM\OAuth\Service\OAuthService;
 
 class CoreOAuthPluginConfiguration implements PluginConfigurationInterface
@@ -42,5 +43,6 @@ class CoreOAuthPluginConfiguration implements PluginConfigurationInterface
         $this->getContainer()->register(Services::OAUTH_SERVICE, OAuthService::class);
 
         $this->getEventDispatcher()->addSubscriber(new OAuthSubscriber());
+        $this->getEventDispatcher()->addSubscriber(new TokenRevocationSubscriber());
     }
 }

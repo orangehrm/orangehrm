@@ -134,4 +134,65 @@ class MigrationSchemaTest extends TestCase
         $this->assertFileExists($file);
         $this->assertStringContainsString('ai_assistant_client', (string) file_get_contents($file));
     }
+
+
+    /**
+     * The two Claude clients ship with fixed ids, because neither product can be
+     * given one by the person signing in. The ids and callbacks are a contract
+     * with things outside this repository: `Orange MCP` with OrangeHRM
+     * Enterprise, and the Claude Code id and port with the OrangeHRM plugin's
+     * `.mcp.json`. Changing either here alone breaks sign-in with invalid_client.
+     */
+    public function testTheClaudeClientsAreSeededWithTheirPublishedIds(): void
+    {
+        $source = $this->migrationSource();
+
+        $this->assertStringContainsString('$this->seedAssistantClients();', $source);
+        $this->assertStringContainsString("'client_id' => 'Orange MCP'", $source);
+        $this->assertStringContainsString(
+            "'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback'",
+            $source
+        );
+        $this->assertStringContainsString("'client_id' => 'orangehrm_claude_code'", $source);
+        $this->assertStringContainsString(
+            "'redirect_uri' => 'http://localhost:38080/callback'",
+            $source
+        );
+    }
+
+    /**
+     * A seeded client is public and flagged as an AI assistant, so its tokens
+     * always carry mcp:read (R-27). An unflagged or confidential seed would hand
+     * out tokens with full REST authority to anyone who installs the plugin.
+     */
+    public function testTheSeededClientsArePublicAssistants(): void
+    {
+        $source = $this->migrationSource();
+        $start = strpos($source, 'private function seedAssistantClients()');
+        $this->assertNotFalse($start);
+        $body = substr($source, $start, 2600);
+
+        $this->assertStringContainsString("->setParameter('mcpAssistant', true, Types::BOOLEAN)", $body);
+        $this->assertStringContainsString("->setParameter('confidential', false, Types::BOOLEAN)", $body);
+        $this->assertStringContainsString("->setParameter('clientSecret', null)", $body);
+    }
+
+    /**
+     * The seed runs after the column it writes exists, and never overwrites a
+     * row an administrator registered or edited under the same id.
+     */
+    public function testTheSeedFollowsTheFlagColumnAndSkipsExistingRows(): void
+    {
+        $source = $this->migrationSource();
+
+        $this->assertLessThan(
+            strpos($source, '$this->seedAssistantClients();'),
+            strpos($source, '$this->addOAuthClientMcpAssistantColumn();'),
+            'the is_mcp_assistant column must exist before the clients are seeded'
+        );
+        $start = strpos($source, 'private function seedAssistantClients()');
+        $body = substr($source, (int) $start, 2600);
+        $this->assertStringContainsString("->where('client.client_id = :clientId')", $body);
+        $this->assertStringContainsString('continue;', $body);
+    }
 }

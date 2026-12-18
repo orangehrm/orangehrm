@@ -35,6 +35,7 @@ use OrangeHRM\Mcp\Method\PromptsListHandler;
 use OrangeHRM\Mcp\Method\ToolsCallHandler;
 use OrangeHRM\Mcp\Method\ToolsListHandler;
 use OrangeHRM\Mcp\Service\McpConfigPolicy;
+use OrangeHRM\Mcp\Service\McpScopeGatekeeper;
 use OrangeHRM\Mcp\Service\McpApiPermissionService;
 use OrangeHRM\Mcp\Service\McpConfigurationService;
 use OrangeHRM\Mcp\Service\McpOperatorLogger;
@@ -76,6 +77,9 @@ class McpPluginConfiguration implements PluginConfigurationInterface, ConsoleCon
 
         $this->getContainer()->register(Services::MCP_REST_DISPATCHER, RestDispatcher::class);
         $this->getContainer()->register(Services::MCP_CONFIG_POLICY, McpConfigPolicy::class);
+        // The OAuth server asks this before it offers consent for mcp:read or
+        // issues a token carrying it.
+        $this->getContainer()->register(Services::OAUTH_SCOPE_GATEKEEPER, McpScopeGatekeeper::class);
         $this->getContainer()->register(Services::MCP_TOKEN_CLIENT_RESOLVER, TokenClientResolver::class);
         $this->getContainer()->register(Services::MCP_API_PERMISSION_SERVICE, McpApiPermissionService::class);
         $this->getContainer()->register(Services::MCP_AUDIT_WRITER, AuditWriter::class);

@@ -65,7 +65,21 @@ proxy in front of the application, not beside it.
 
 ## 3. Register an OAuth client for each assistant
 
-One client per product. Go to **Admin, then Configuration, then Register OAuth Client**.
+**Claude needs no registration.** A fresh 5.10 install ships with two clients, both
+flagged as AI assistants:
+
+| Product | Client ID | Redirect URI |
+|---|---|---|
+| claude.ai, Claude Desktop and Cowork | `Orange MCP` | `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code, through the OrangeHRM plugin | `orangehrm_claude_code` | `http://localhost:38080/callback` |
+
+They are ordinary clients: disable one to stop that product, and edit the redirect URI
+if the vendor changes its callback. Do not change the Claude Code client's ID or port,
+because the plugin has both built in. An instance that ran the 5.10 migration before
+2026-12-18 does not have these rows; register them by hand with exactly these values.
+
+For any other product, register one client per product. Go to
+**Admin, then Configuration, then Register OAuth Client**.
 
 | Field | Value |
 |---|---|
@@ -102,7 +116,9 @@ Register only the assistants you use. A client you do not need is a route you do
 need.
 
 Only enabled clients with this flag can use the assistant surface. A client without it
-is refused there, even if it asks for `mcp:read`.
+cannot ask for `mcp:read` at all: the consent screen refuses the request as
+`invalid_scope`, and no code or token is issued. If you turn the flag off later, the
+client's read-only tokens stop at their next refresh.
 
 The mobile app's client cannot be used with this server, whatever you do: its tokens are
 always refused here.
@@ -154,8 +170,8 @@ Use the value from your own address bar, up to and including `/index.php`, then 
      Owners cannot add a custom connector.
 3. **Add a custom connector.** Click **Add custom connector**. Enter the name `OrangeHRM`
    and the endpoint URL exactly as above.
-4. **Leave authentication on OAuth.** Do not add a header or an API key. The OAuth client
-   must already be registered, with the claude.ai redirect URI from the table above.
+4. **Leave authentication on OAuth.** Do not add a header or an API key. Give the client
+   ID `Orange MCP`, the client that ships for claude.ai (section 3).
 5. **Wait for detection.** If claude.ai reads the discovery documents, the connector is
    marked **Detected**. If it is not, see the troubleshooting list below.
 6. **Connect.** Click **Connect**, sign in to OrangeHRM as yourself, and approve the
@@ -168,8 +184,12 @@ them, remove the connector and add it again.
 
 - **Not detected:** the discovery documents do not answer. Run `mcp:doctor` with the MCP
   server URL and fix the discovery check (section 2).
-- **The consent screen says `invalid_scope`:** the assistant did not ask for `mcp:read`,
-  and the client is flagged as an AI assistant. This path has not been tested end to end,
+- **The consent screen says `access_denied`:** MCP is switched off, or the person's
+  user role is not allowed under MCP Configuration (section 4).
+- **The consent screen says `invalid_scope`:** the flag and the scope do not match.
+  Either the client is flagged as an AI assistant and the assistant did not ask for
+  `mcp:read`, or the assistant asked for `mcp:read` and the client is not flagged (turn
+  on **AI assistant** for it, section 3). The first case has not been tested end to end,
   so confirm with Anthropic that claude.ai requests `mcp:read` before you rely on it.
   Until then, the connection may fail here.
 - **Redirect mismatch:** the OAuth client's redirect URI must be exactly
@@ -177,6 +197,13 @@ them, remove the connector and add it again.
 - **Cannot add a connector:** on Team and Enterprise plans, only an Owner can add it.
 
 ### Connect from Claude Code
+
+With the OrangeHRM plugin, the person installs it, enters the MCP endpoint when asked,
+then runs `/mcp` and signs in. The plugin carries the shipped client ID and port, so
+there is nothing else to enter. Port 38080 must be free on their machine.
+
+Without the plugin, add the server by hand. With the shipped client that is
+`--client-id orangehrm_claude_code --callback-port 38080`:
 
 ```bash
 claude mcp add --transport http --client-id <client_id> --callback-port <port> \
@@ -190,7 +217,7 @@ fails. Without `--callback-port` it picks a random port that cannot match.
 
 The client opens a browser at the OrangeHRM sign-in. The person signs in as themselves,
 then sees the consent screen. The screen lists what the assistant asks for. Approving
-it issues a read-only token.
+it issues a token that works on the MCP endpoint only: the REST API refuses it.
 
 The consent screen was written before scopes existed, so its wording is generic. Its
 behaviour is correct: an assistant client that does not ask for `mcp:read` is refused
@@ -232,7 +259,8 @@ employee's leave. The answer must match what the web UI shows that person. This 
 main test that the permissions hold in practice.
 
 Then ask it to create something, such as a leave request. The write must be refused:
-the assistant cannot create data, and a read-only token is refused any write.
+the assistant cannot create data. Its token is also refused on the REST API directly,
+for reads as well as writes.
 
 ## 8. Monitor
 

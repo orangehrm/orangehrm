@@ -131,6 +131,7 @@ class OAuthMetadataControllerTest extends KernelTestCase
         $this->assertSame($resource['authorization_servers'][0], $metadata['issuer']);
         $this->assertSame($app . '/oauth2/authorize', $metadata['authorization_endpoint']);
         $this->assertSame($app . '/oauth2/token', $metadata['token_endpoint']);
+        $this->assertSame($app . '/oauth2/revoke', $metadata['revocation_endpoint']);
     }
 
     /**

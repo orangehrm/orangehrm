@@ -99,6 +99,7 @@ class Migration extends AbstractMigration
         $this->createConfigChangeTable();
         $this->addAccessTokenScopesColumn();
         $this->addOAuthClientMcpAssistantColumn();
+        $this->seedAssistantClients();
         $this->getLangStringHelper()->insertOrUpdateLangStrings(__DIR__, 'admin');
     }
 
@@ -644,6 +645,79 @@ class Migration extends AbstractMigration
             Types::BOOLEAN,
             ['Notnull' => true, 'Default' => false]
         );
+    }
+
+    /**
+     * Ships one OAuth client per Claude product, so an assistant can sign in
+     * without an administrator registering anything (reverses D7, 2026-12-18).
+     *
+     * The client ids are fixed because the products cannot take one from the
+     * person: a Claude Code plugin sends the `oauth.clientId` of its server entry
+     * as written, with no substitution, and a claude.ai directory listing carries
+     * one id for every customer. `Orange MCP` is the id OrangeHRM Enterprise
+     * ships for claude.ai, kept identical so one listing serves both editions.
+     *
+     * Both are public clients (PKCE, no secret) flagged as AI assistants, so
+     * their tokens always carry mcp:read. They ship enabled: nothing is reachable
+     * until an administrator turns MCP on and allows a role. They are ordinary
+     * rows afterwards. An administrator can disable, edit or delete either one,
+     * which is how a changed vendor callback is corrected between releases.
+     *
+     * A row is skipped if its client id exists, so a re-run never overwrites an
+     * administrator's edit and never fails on one they registered by hand.
+     */
+    private function seedAssistantClients(): void
+    {
+        $clients = [
+            [
+                'name' => 'Claude',
+                'client_id' => 'Orange MCP',
+                'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+            ],
+            [
+                'name' => 'Claude Code',
+                'client_id' => 'orangehrm_claude_code',
+                // The port is the callbackPort of the OrangeHRM plugin for Claude
+                // Code. The literal `localhost` spelling is matched exactly,
+                // port included, so the two must change together.
+                'redirect_uri' => 'http://localhost:38080/callback',
+            ],
+        ];
+
+        foreach ($clients as $client) {
+            $exists = $this->getConnection()->createQueryBuilder()
+                ->select('client.id')
+                ->from('ohrm_oauth2_client', 'client')
+                ->where('client.client_id = :clientId')
+                ->setParameter('clientId', $client['client_id'])
+                ->executeQuery()
+                ->fetchOne();
+            if ($exists !== false) {
+                continue;
+            }
+
+            $this->getConnection()->createQueryBuilder()
+                ->insert('ohrm_oauth2_client')
+                ->values(
+                    [
+                        'name' => ':name',
+                        'client_id' => ':clientId',
+                        'client_secret' => ':clientSecret',
+                        'redirect_uri' => ':redirectUri',
+                        'is_confidential' => ':confidential',
+                        'is_mcp_assistant' => ':mcpAssistant',
+                        'enabled' => ':enabled',
+                    ]
+                )
+                ->setParameter('name', $client['name'])
+                ->setParameter('clientId', $client['client_id'])
+                ->setParameter('clientSecret', null)
+                ->setParameter('redirectUri', $client['redirect_uri'])
+                ->setParameter('confidential', false, Types::BOOLEAN)
+                ->setParameter('mcpAssistant', true, Types::BOOLEAN)
+                ->setParameter('enabled', true, Types::BOOLEAN)
+                ->executeQuery();
+        }
     }
 
     /**

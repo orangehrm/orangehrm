@@ -492,6 +492,38 @@ no longer looking necessary for the locked reference client.
 
 ### 4.12 OAuth client registration model — decision D7 (new, 2026-09-14)
 
+> **REVERSED IN PART, 2026-12-18: the two Claude clients now ship in the 5.10
+> migration.** `seedAssistantClients()` inserts them, public and flagged as AI
+> assistants:
+>
+> | Product | `client_id` | Redirect URI |
+> |---|---|---|
+> | claude.ai, Claude Desktop, Cowork | `Orange MCP` | `https://claude.ai/api/mcp/auth_callback` |
+> | Claude Code | `orangehrm_claude_code` | `http://localhost:38080/callback` |
+>
+> What changed the decision, measured on Claude Code 2.1.352:
+>
+> - **A plugin cannot be given a client id by the person.** The `oauth.clientId`
+>   of a plugin's server entry is sent exactly as written. `${user_config.KEY}`
+>   and `${ENV}` are substituted in `url` but not there, so a hand-registered id
+>   never reaches the authorize request and sign-in fails with `invalid_client`.
+>   Every published plugin examined carries a fixed id for this reason.
+> - **The Claude Code callback is ours, not the vendor's.** The port is the
+>   `callbackPort` in the OrangeHRM plugin's `.mcp.json`, so the "vendor changes
+>   it without notice" objection below does not apply to that row. It still
+>   applies to the claude.ai callback, and is answered by the row staying
+>   editable: an administrator corrects it without waiting for a release.
+> - **OrangeHRM Enterprise already ships `Orange MCP`** for claude.ai. The same id
+>   here lets one directory listing serve both editions.
+>
+> What is kept from D7: one row per product, so each can be disabled and audited
+> alone, and no multi-redirect-URI support. Hand registration remains the path for
+> every other product. The id and port are a contract with the plugin repository
+> (`MigrationSchemaTest` guards this side). An instance that ran 5.10 before this
+> date does not have the rows: register them by hand with the values above.
+>
+> The original record follows unchanged.
+
 **DECIDED: one OAuth client row per AI product, registered by hand by the IT
 admin. No change to `orangehrmCoreOAuthPlugin`. Supported products and their
 redirect URIs are published in a help article, not shipped in code.**

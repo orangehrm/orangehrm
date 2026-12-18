@@ -122,6 +122,8 @@ class OAuthMetadataController extends AbstractController implements PublicContro
             'issuer' => $appOrigin,
             'authorization_endpoint' => $appOrigin . '/oauth2/authorize',
             'token_endpoint' => $appOrigin . '/oauth2/token',
+            'revocation_endpoint' => $appOrigin . '/oauth2/revoke',
+            'revocation_endpoint_auth_methods_supported' => ['client_secret_basic', 'client_secret_post', 'none'],
             'response_types_supported' => ['code'],
             'scopes_supported' => ScopePolicy::known(),
             'response_modes_supported' => ['query'],
