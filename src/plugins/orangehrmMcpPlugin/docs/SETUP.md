@@ -111,6 +111,11 @@ delete its client, or change the user's password.
 
 ## 2. Register an OAuth client
 
+Claude needs none: a fresh 5.10 install ships `Orange MCP` for claude.ai and
+`orangehrm_claude_code` for Claude Code (redirect `http://localhost:38080/callback`).
+See [`HOSTED-SETUP.md`](HOSTED-SETUP.md), section 3. The rest of this section is for
+other products.
+
 One client per AI product. Admin, then Configuration, then Register OAuth Client:
 
 | Field | Value |

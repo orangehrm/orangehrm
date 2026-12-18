@@ -65,7 +65,21 @@ proxy in front of the application, not beside it.
 
 ## 3. Register an OAuth client for each assistant
 
-One client per product. Go to **Admin, then Configuration, then Register OAuth Client**.
+**Claude needs no registration.** A fresh 5.10 install ships with two clients, both
+flagged as AI assistants:
+
+| Product | Client ID | Redirect URI |
+|---|---|---|
+| claude.ai, Claude Desktop and Cowork | `Orange MCP` | `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code, through the OrangeHRM plugin | `orangehrm_claude_code` | `http://localhost:38080/callback` |
+
+They are ordinary clients: disable one to stop that product, and edit the redirect URI
+if the vendor changes its callback. Do not change the Claude Code client's ID or port,
+because the plugin has both built in. An instance that ran the 5.10 migration before
+2026-12-18 does not have these rows; register them by hand with exactly these values.
+
+For any other product, register one client per product. Go to
+**Admin, then Configuration, then Register OAuth Client**.
 
 | Field | Value |
 |---|---|
@@ -156,8 +170,8 @@ Use the value from your own address bar, up to and including `/index.php`, then 
      Owners cannot add a custom connector.
 3. **Add a custom connector.** Click **Add custom connector**. Enter the name `OrangeHRM`
    and the endpoint URL exactly as above.
-4. **Leave authentication on OAuth.** Do not add a header or an API key. The OAuth client
-   must already be registered, with the claude.ai redirect URI from the table above.
+4. **Leave authentication on OAuth.** Do not add a header or an API key. Give the client
+   ID `Orange MCP`, the client that ships for claude.ai (section 3).
 5. **Wait for detection.** If claude.ai reads the discovery documents, the connector is
    marked **Detected**. If it is not, see the troubleshooting list below.
 6. **Connect.** Click **Connect**, sign in to OrangeHRM as yourself, and approve the
@@ -183,6 +197,13 @@ them, remove the connector and add it again.
 - **Cannot add a connector:** on Team and Enterprise plans, only an Owner can add it.
 
 ### Connect from Claude Code
+
+With the OrangeHRM plugin, the person installs it, enters the MCP endpoint when asked,
+then runs `/mcp` and signs in. The plugin carries the shipped client ID and port, so
+there is nothing else to enter. Port 38080 must be free on their machine.
+
+Without the plugin, add the server by hand. With the shipped client that is
+`--client-id orangehrm_claude_code --callback-port 38080`:
 
 ```bash
 claude mcp add --transport http --client-id <client_id> --callback-port <port> \
